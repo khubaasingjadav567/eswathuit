@@ -115,16 +115,7 @@ export async function renderActivityCalendarView(root) {
           <div class="small text-muted" id="cal-month-stats"></div>
         </div>
         <div class="team-card-body" style="padding:16px;">
-          <div class="calendar-grid" id="calendar-header-row">
-            <div class="calendar-header-day">Mon</div>
-            <div class="calendar-header-day">Tue</div>
-            <div class="calendar-header-day">Wed</div>
-            <div class="calendar-header-day">Thu</div>
-            <div class="calendar-header-day">Fri</div>
-            <div class="calendar-header-day">Sat</div>
-            <div class="calendar-header-day">Sun</div>
-          </div>
-          <div class="calendar-grid" id="calendar-cells-grid" style="margin-top:8px;">
+          <div class="calendar-grid" id="calendar-unified-grid">
             <div style="grid-column: 1 / -1; text-align:center; padding:50px; color:#64748b;">
               <i class="bi bi-hourglass-split"></i> Loading calendar grid...
             </div>
@@ -440,7 +431,7 @@ export async function renderActivityCalendarView(root) {
     document.getElementById('cal-month-title').textContent = monthName;
 
     const memberId = document.getElementById('cal-member-filter')?.value || '';
-    const gridEl = document.getElementById('calendar-cells-grid');
+    const gridEl = document.getElementById('calendar-unified-grid');
     gridEl.innerHTML = '<div style="grid-column:1 / -1; text-align:center; padding:40px; color:#64748b;"><i class="bi bi-hourglass-split"></i> Loading calendar data...</div>';
 
     try {
@@ -456,7 +447,7 @@ export async function renderActivityCalendarView(root) {
   }
 
   function renderGrid() {
-    const gridEl = document.getElementById('calendar-cells-grid');
+    const gridEl = document.getElementById('calendar-unified-grid');
     if (!gridEl || !currentCalendarData) return;
 
     const days = currentCalendarData.days || [];
@@ -476,12 +467,22 @@ export async function renderActivityCalendarView(root) {
     document.getElementById('cal-month-stats').textContent = 
       `${totalActsMonth} activities (${totalHoursMonth.toFixed(1)}h) · ${totalEventsMonth} scheduled events`;
 
+    // Row 1: The 7 Day Headers (Mon - Sun) in the exact same grid
+    let cellsHtml = `
+      <div class="calendar-header-day">Mon</div>
+      <div class="calendar-header-day">Tue</div>
+      <div class="calendar-header-day">Wed</div>
+      <div class="calendar-header-day">Thu</div>
+      <div class="calendar-header-day">Fri</div>
+      <div class="calendar-header-day">Sat</div>
+      <div class="calendar-header-day">Sun</div>
+    `;
+
     const firstDayDow = days[0].day_of_week; // 1 (Mon) to 7 (Sun)
-    let cellsHtml = '';
 
     // Empty lead cells for day offset
     for (let i = 1; i < firstDayDow; i++) {
-      cellsHtml += '<div class="calendar-day-cell" style="opacity:0.25; background:#f8fafc; cursor:default;"></div>';
+      cellsHtml += '<div class="calendar-day-cell is-empty" style="opacity:0.25; background:#f8fafc; cursor:default;"></div>';
     }
 
     days.forEach((d) => {
@@ -493,18 +494,18 @@ export async function renderActivityCalendarView(root) {
       // Top badges: Holiday, Missing, or Weekend
       let topBadgeHtml = '';
       if (d.is_holiday) {
-        topBadgeHtml = `<div class="calendar-day-badge" style="background:#fee2e2; color:#b91c1c;">🎉 ${d.holiday_name || 'Holiday'}</div>`;
+        topBadgeHtml = `<div class="calendar-day-badge" style="background:#fee2e2; color:#b91c1c;">🎉 ${escapeHtml(d.holiday_name || 'Holiday')}</div>`;
       } else if (d.is_missing && viewFilter !== 'EVENTS') {
         topBadgeHtml = `<div class="calendar-day-badge" style="background:#fee2e2; color:#b91c1c;"><i class="bi bi-exclamation-circle"></i> Missing</div>`;
       } else if (!d.is_working_day) {
-        topBadgeHtml = '<div class="calendar-day-badge" style="color:#94a3b8; font-size:9px;">Weekend</div>';
+        topBadgeHtml = '<div class="calendar-day-badge" style="color:#94a3b8; font-size:9px; background:#f1f5f9;">Weekend</div>';
       }
 
       // Historical logged activities badge
       let actBadgeHtml = '';
       if (viewFilter !== 'EVENTS' && viewFilter !== 'REMINDERS' && d.total_activities > 0) {
         actBadgeHtml = `
-          <div class="calendar-day-badge btn-go-activities" data-date="${d.date}" style="background:#eff6ff; color:#1d4ed8; cursor:pointer;" title="Click to view daily log">
+          <div class="calendar-day-badge btn-go-activities" data-date="${d.date}" style="background:#eff6ff; color:#1d4ed8; cursor:pointer;" title="Click to view daily log (${d.total_activities} acts, ${d.total_hours}h)">
             <b>${d.total_activities}</b> acts · ${d.total_hours}h
           </div>
         `;
@@ -531,12 +532,12 @@ export async function renderActivityCalendarView(root) {
               <div class="calendar-event-pill ${isComp ? 'is-completed' : ''}" 
                    data-event-id="${ev.id}" 
                    style="border-left: 3px solid ${color};" 
-                   title="${escapeHtml(ev.title)} (${conf.label})">
-                <i class="bi ${conf.icon}" style="color:${color}; font-size:10px;"></i>
+                   title="${escapeHtml(ev.title)} (${conf.label} - ${timeLabel || 'Scheduled'})">
+                <i class="bi ${conf.icon}" style="color:${color}; font-size:10px; flex-shrink:0;"></i>
                 ${hasRem ? '<span class="bell-reminder-badge">🔔</span>' : ''}
                 ${timeLabel ? `<span class="event-time">${timeLabel}</span>` : ''}
                 <span class="event-title">${escapeHtml(ev.title)}</span>
-                ${isComp ? '<i class="bi bi-check2 text-success" style="font-weight:bold;"></i>' : ''}
+                ${isComp ? '<i class="bi bi-check2 text-success" style="font-weight:bold; flex-shrink:0;"></i>' : ''}
               </div>
             `;
           });
@@ -546,16 +547,23 @@ export async function renderActivityCalendarView(root) {
 
       cellsHtml += `
         <div class="${cellClasses.join(' ')}" data-date="${d.date}">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; width:100%;">
             <span class="calendar-day-num">${d.day}</span>
-            ${d.status && viewFilter !== 'EVENTS' ? `<span class="badge-sub ${d.status}" style="font-size:9px; padding:1px 5px;">${d.status}</span>` : ''}
+            ${d.status && viewFilter !== 'EVENTS' ? `<span class="badge-sub ${d.status}" style="font-size:9px; padding:1px 5px; flex-shrink:0;">${d.status}</span>` : ''}
           </div>
-          <div>${topBadgeHtml}</div>
-          <div>${actBadgeHtml}</div>
+          ${topBadgeHtml}
+          ${actBadgeHtml}
           ${eventsHtml}
         </div>
       `;
     });
+
+    // Trailing empty cells to complete the 7-column rectangle
+    const totalRendered = (firstDayDow - 1) + days.length;
+    const trailingEmpty = (7 - (totalRendered % 7)) % 7;
+    for (let j = 0; j < trailingEmpty; j++) {
+      cellsHtml += '<div class="calendar-day-cell is-empty" style="opacity:0.25; background:#f8fafc; cursor:default;"></div>';
+    }
 
     gridEl.innerHTML = cellsHtml;
 

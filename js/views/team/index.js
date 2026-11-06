@@ -14,7 +14,7 @@
 import { renderTeamDashboardView } from './teamDashboard.js?v=20261107a';
 import { renderMyActivitiesView } from './myActivities.js?v=20261107a';
 import { renderAllActivitiesView } from './allActivities.js?v=20261107a';
-import { renderActivityCalendarView } from './activityCalendar.js?v=20261107a';
+import { renderActivityCalendarView } from './activityCalendar.js?v=20261107b';
 import { renderActivityReportsView } from './activityReports.js?v=20261107a';
 import { renderTeamMembersView } from './teamMembers.js?v=20261107a';
 import { renderActivityCategoriesView } from './activityCategories.js?v=20261107a';
