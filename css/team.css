@@ -1,0 +1,553 @@
+/* ==============================================================================
+   eSwathu Team Activity Module Stylesheet
+   Adheres strictly to eSwathu Design System:
+   - Palette: #0f172a (Navy), #2563eb (Primary Blue), #f8fafc (Light Gray Canvas)
+   - Cards: White background, 1px border #e2e8f0, rounded 8px
+   - Status indicators, calendars, daily log forms, report grids
+   ============================================================================== */
+
+.team-container {
+  padding: 24px 32px;
+  max-width: 1600px;
+  margin: 0 auto;
+}
+
+.team-header-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.team-header-row h1 {
+  font-size: 22px;
+  font-weight: 700;
+  color: #0f172a;
+  margin: 0;
+}
+
+.team-header-row p {
+  color: #64748b;
+  margin: 4px 0 0 0;
+  font-size: 13px;
+}
+
+.team-actions {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.btn-team-primary {
+  background-color: #2563eb;
+  color: #ffffff;
+  border: 1px solid #1d4ed8;
+  padding: 8px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.btn-team-primary:hover {
+  background-color: #1d4ed8;
+  color: #ffffff;
+}
+
+.btn-team-secondary {
+  background-color: #ffffff;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+  padding: 8px 14px;
+  font-size: 13px;
+  font-weight: 500;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.btn-team-secondary:hover {
+  background-color: #f8fafc;
+  border-color: #94a3b8;
+}
+
+.btn-team-success {
+  background-color: #16a34a;
+  color: #ffffff;
+  border: 1px solid #15803d;
+  padding: 8px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.btn-team-success:hover {
+  background-color: #15803d;
+}
+
+/* KPI Cards Grid */
+.team-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.team-kpi-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 16px 20px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  cursor: pointer;
+}
+
+.team-kpi-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.08);
+}
+
+.team-kpi-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 4px;
+  height: 100%;
+  background: #cbd5e1;
+}
+
+.team-kpi-card.kpi-blue::before { background: #2563eb; }
+.team-kpi-card.kpi-green::before { background: #16a34a; }
+.team-kpi-card.kpi-amber::before { background: #d97706; }
+.team-kpi-card.kpi-purple::before { background: #8b5cf6; }
+.team-kpi-card.kpi-rose::before { background: #e11d48; }
+
+.team-kpi-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  margin-bottom: 12px;
+}
+
+.team-kpi-icon.blue { background: #eff6ff; color: #2563eb; }
+.team-kpi-icon.green { background: #f0fdf4; color: #16a34a; }
+.team-kpi-icon.amber { background: #fffbeb; color: #d97706; }
+.team-kpi-icon.purple { background: #f5f3ff; color: #8b5cf6; }
+.team-kpi-icon.rose { background: #fff1f2; color: #e11d48; }
+
+.team-kpi-val {
+  font-size: 26px;
+  font-weight: 700;
+  color: #0f172a;
+  line-height: 1.1;
+  margin-bottom: 4px;
+}
+
+.team-kpi-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+/* Section Card */
+.team-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+  margin-bottom: 24px;
+}
+
+.team-card-header {
+  padding: 16px 20px;
+  border-bottom: 1px solid #e2e8f0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.team-card-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: #0f172a;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.team-card-body {
+  padding: 20px;
+}
+
+/* Status Badges */
+.badge-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 12px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.badge-status.completed { background: #dcfce7; color: #15803d; }
+.badge-status.in-progress { background: #dbeafe; color: #1d4ed8; }
+.badge-status.pending { background: #fef3c7; color: #b45309; }
+.badge-status.on-hold { background: #f1f5f9; color: #475569; }
+
+.badge-sub {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 12px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.badge-sub.DRAFT { background: #f1f5f9; color: #64748b; border: 1px solid #cbd5e1; }
+.badge-sub.SUBMITTED { background: #e0f2fe; color: #0369a1; border: 1px solid #bae6fd; }
+.badge-sub.UNDER_REVIEW { background: #fef3c7; color: #b45309; border: 1px solid #fde68a; }
+.badge-sub.APPROVED { background: #dcfce7; color: #15803d; border: 1px solid #bbf7d0; }
+.badge-sub.REJECTED { background: #fee2e2; color: #b91c1c; border: 1px solid #fecaca; }
+
+/* Filter Bar */
+.team-filter-bar {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  padding: 12px 16px;
+  margin-bottom: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+}
+
+.team-filter-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.team-filter-group label {
+  font-size: 11px;
+  font-weight: 600;
+  color: #475569;
+  text-transform: uppercase;
+}
+
+.team-filter-group select,
+.team-filter-group input {
+  padding: 6px 10px;
+  font-size: 13px;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  background-color: #ffffff;
+  color: #1e293b;
+  min-width: 140px;
+}
+
+/* Calendar Grid */
+.calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 8px;
+}
+
+.calendar-header-day {
+  text-align: center;
+  font-weight: 700;
+  font-size: 12px;
+  color: #475569;
+  padding: 8px 4px;
+  background: #f8fafc;
+  border-radius: 4px;
+}
+
+.calendar-day-cell {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  min-height: 100px;
+  padding: 8px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.calendar-day-cell:hover {
+  border-color: #2563eb;
+  background-color: #f8fafc;
+}
+
+.calendar-day-cell.is-today {
+  border: 2px solid #2563eb;
+  background: #eff6ff;
+}
+
+.calendar-day-cell.is-holiday {
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+
+.calendar-day-cell.is-missing {
+  border: 1px dashed #ef4444;
+  background: #fff5f5;
+}
+
+.calendar-day-num {
+  font-weight: 700;
+  font-size: 13px;
+  color: #1e293b;
+}
+
+.calendar-day-badge {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 4px;
+  text-align: center;
+  margin-top: 4px;
+}
+
+/* Scheduled Events & Reminders in Calendar */
+.calendar-events-container {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 4px;
+}
+
+.calendar-event-pill {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform 0.1s ease, box-shadow 0.1s ease;
+  border-left: 3px solid #2563eb;
+  background: rgba(37, 99, 235, 0.08);
+  color: #1e293b;
+}
+
+.calendar-event-pill:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 2px 4px rgba(0,0,0,0.08);
+}
+
+.calendar-event-pill .event-time {
+  font-size: 10px;
+  color: #64748b;
+  font-weight: 500;
+  flex-shrink: 0;
+}
+
+.calendar-event-pill .event-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.calendar-event-pill.is-completed {
+  opacity: 0.6;
+  text-decoration: line-through;
+}
+
+.bell-reminder-badge {
+  color: #d97706;
+  font-size: 11px;
+  display: inline-flex;
+  animation: bell-pulse 2s infinite ease-in-out;
+}
+
+@keyframes bell-pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.2); }
+}
+
+/* Reminder Alert Strip */
+.reminder-alert-strip {
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-left: 4px solid #f59e0b;
+  border-radius: 6px;
+  padding: 12px 18px;
+  margin-bottom: 16px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.reminder-alert-title {
+  font-weight: 700;
+  color: #92400e;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Agenda Panel */
+.agenda-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 14px;
+  margin-top: 12px;
+}
+
+.agenda-card-item {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.agenda-card-item:hover {
+  border-color: #cbd5e1;
+  box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05);
+}
+
+.agenda-card-item.is-today-item {
+  border-left: 4px solid #2563eb;
+  background: #f8fafc;
+}
+
+.agenda-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.agenda-badge-date {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 12px;
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.agenda-title {
+  font-weight: 700;
+  font-size: 14px;
+  color: #0f172a;
+  margin-top: 4px;
+}
+
+.agenda-meta {
+  font-size: 12px;
+  color: #64748b;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+}
+
+.agenda-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px dashed #e2e8f0;
+}
+
+/* Activity Form */
+.activity-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.form-group-full {
+  grid-column: 1 / -1;
+}
+
+.team-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+}
+
+.team-table th {
+  background: #f8fafc;
+  color: #475569;
+  font-weight: 600;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+  padding: 10px 14px;
+  border-bottom: 2px solid #e2e8f0;
+  text-align: left;
+}
+
+.team-table td {
+  padding: 12px 14px;
+  border-bottom: 1px solid #e2e8f0;
+  color: #1e293b;
+  vertical-align: middle;
+}
+
+.team-table tr:hover td {
+  background-color: #f8fafc;
+}
+
+/* Safety rules: prevent any stuck modal backdrops from blocking interaction */
+body:not(.modal-open) .modal-backdrop {
+  display: none !important;
+  pointer-events: none !important;
+}
+
+.modal-backdrop:not(.show) {
+  display: none !important;
+  pointer-events: none !important;
+}
+
+
