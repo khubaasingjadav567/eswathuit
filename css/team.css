@@ -580,7 +580,9 @@
 }
 
 /* Safety rules: prevent any stuck modal backdrops from blocking interaction */
-body:not(.modal-open) .modal-backdrop {
+body:not(.modal-open) .modal-backdrop,
+body:not(:has(.modal.show, .app-modal)) .modal-backdrop,
+body:not(:has(.modal.show, .app-modal)) .app-modal-backdrop {
   display: none !important;
   pointer-events: none !important;
 }

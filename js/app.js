@@ -21,7 +21,7 @@ import { renderAssignmentView } from './views/assignment.js?v=20260929a';
 import { renderQualityView } from './views/quality.js?v=20260917a';
 import { renderRawRecordsView } from './views/rawRecords.js?v=20260917a';
 import { renderMasterDataView } from './views/masterData.js?v=20260917a';
-import { renderTeamView } from './views/team/index.js?v=20261107b';
+import { renderTeamView } from './views/team/index.js?v=20261107c';
 import { openImportCenter } from './views/import.js?v=20260917a';
 import { loadDatasetFromBrowser, loadDatasetFromServer, loadServerImportMeta, loadLiveSyncStatus } from './persistence.js?v=20260917a';
 import { processDataset } from './processing/index.js?v=20260917a';
@@ -255,10 +255,48 @@ function onHashChange() {
 
 window.addEventListener('hashchange', onHashChange);
 
-function renderCurrentView() {
+let lastRenderedRouteKey = null;
+let lastRenderedDatasetTs = null;
+let lastRenderedFiltersHash = null;
+
+function renderCurrentView(force = false) {
   const root = document.getElementById(VIEW_ROOT_ID);
-  const { segments } = getState().route;
+  if (!root) return;
+
+  const state = getState();
+  const { segments, query } = state.route;
   const [top, a, b] = segments;
+  const queryStr = JSON.stringify(query || {});
+  const routeKey = `${top || 'dashboard'}/${a || ''}/${b || ''}?${queryStr}`;
+
+  // If a modal is currently open in the DOM, NEVER re-render the view root,
+  // as replacing root.innerHTML destroys the open modal and leaves orphaned backdrops freezing the screen.
+  const hasActiveModal = document.querySelector('.modal.show, .app-modal') || document.body.classList.contains('modal-open');
+  if (hasActiveModal && !force) {
+    return;
+  }
+
+  // Team views: each sub-view manages its own data fetching, forms, and DOM lifecycle via api/team/*.php.
+  // They do not depend on rawDataset, processedDataset, or liveSyncStatus.
+  // Never re-render a team view unless the route actually changed!
+  if (top === 'team' && !force && routeKey === lastRenderedRouteKey) {
+    return;
+  }
+
+  // Analytics views: only re-render if the route changed, or if dataset was updated, or if filters changed.
+  const datasetTs = state.importMeta?.importedAt || null;
+  const filtersHash = JSON.stringify(state.filters);
+  const routeChanged = (routeKey !== lastRenderedRouteKey);
+  const datasetChanged = (datasetTs !== lastRenderedDatasetTs);
+  const filtersChanged = (filtersHash !== lastRenderedFiltersHash);
+
+  if (!force && !routeChanged && !datasetChanged && !filtersChanged) {
+    return;
+  }
+
+  lastRenderedRouteKey = routeKey;
+  lastRenderedDatasetTs = datasetTs;
+  lastRenderedFiltersHash = filtersHash;
 
   root.scrollTop = 0;
 
@@ -356,4 +394,18 @@ subscribe(renderApp);
   renderApp();
 
   setInterval(pollForLiveDatasetUpdates, LIVE_REFRESH_INTERVAL_MS);
+
+  // Global safety guard: clean up any orphaned modal backdrops when no modal is open
+  setInterval(() => {
+    const hasVisibleModal = document.querySelector('.modal.show, .app-modal');
+    if (!hasVisibleModal) {
+      const backdrops = document.querySelectorAll('.modal-backdrop, .app-modal-backdrop');
+      if (backdrops.length > 0) {
+        backdrops.forEach((b) => b.remove());
+        document.body.classList.remove('modal-open');
+        document.body.style.removeProperty('overflow');
+        document.body.style.removeProperty('padding-right');
+      }
+    }
+  }, 1000);
 })();

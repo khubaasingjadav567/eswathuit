@@ -355,7 +355,15 @@ export async function renderMyActivitiesView(root) {
     return arr.includes(val);
   }
 
+  function cleanupBackdrops() {
+    document.querySelectorAll('.modal-backdrop, .app-modal-backdrop, #activity-modal-backdrop').forEach((el) => el.remove());
+    document.body.classList.remove('modal-open');
+    document.body.style.removeProperty('overflow');
+    document.body.style.removeProperty('padding-right');
+  }
+
   function openActivityModal(id = null) {
+    cleanupBackdrops();
     const modalEl = document.getElementById('activityModal');
     if (!modalEl) {
       console.error('activityModal element not found');
@@ -443,23 +451,24 @@ export async function renderMyActivitiesView(root) {
       modalEl.setAttribute('aria-hidden', 'true');
       modalEl.removeAttribute('aria-modal');
     }
-    const backdrop = document.getElementById('activity-modal-backdrop');
-    if (backdrop) backdrop.remove();
-    document.querySelectorAll('.modal-backdrop').forEach((b) => b.remove());
-    document.body.classList.remove('modal-open');
-    document.body.style.removeProperty('overflow');
-    document.body.style.removeProperty('padding-right');
+    cleanupBackdrops();
   }
 
   async function saveActivity() {
-    const title = document.getElementById('act-title').value.trim();
-    const categoryId = document.getElementById('act-category').value;
-    const start = document.getElementById('act-start').value;
-    const end = document.getElementById('act-end').value;
+    const saveBtn = document.getElementById('btn-save-activity');
+    const title = document.getElementById('act-title')?.value.trim();
+    const categoryId = document.getElementById('act-category')?.value;
+    const start = document.getElementById('act-start')?.value;
+    const end = document.getElementById('act-end')?.value;
 
     if (!title || !categoryId || !start || !end) {
       showToast('Title, Category, Start Time and End Time are required.', 'warning');
       return;
+    }
+
+    if (saveBtn) {
+      saveBtn.disabled = true;
+      saveBtn.innerHTML = '<i class="bi bi-hourglass-split"></i> Saving...';
     }
 
     const payload = {
@@ -476,12 +485,17 @@ export async function renderMyActivitiesView(root) {
     };
 
     try {
-      await TeamService.saveActivity(payload);
-      showToast('Activity logged successfully.', 'success');
+      const res = await TeamService.saveActivity(payload);
+      showToast(res?.message || 'Activity logged successfully.', 'success');
       closeActivityModal();
       await loadDayActivities();
     } catch (err) {
       showToast('Error saving activity: ' + err.message, 'danger');
+    } finally {
+      if (saveBtn) {
+        saveBtn.disabled = false;
+        saveBtn.innerHTML = '<i class="bi bi-check-circle-fill"></i> Save Activity';
+      }
     }
   }
 
@@ -533,6 +547,19 @@ export async function renderMyActivitiesView(root) {
   document.getElementById('btn-submit-day')?.addEventListener('click', submitDay);
   document.getElementById('btn-reopen-day')?.addEventListener('click', reopenDay);
   document.getElementById('activity-selected-date')?.addEventListener('change', loadDayActivities);
+
+  document.getElementById('activity-form')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    saveActivity();
+  });
+
+  const modalEl = document.getElementById('activityModal');
+  if (modalEl) {
+    modalEl.addEventListener('click', (e) => {
+      if (e.target === modalEl) closeActivityModal();
+    });
+    modalEl.addEventListener('hidden.bs.modal', closeActivityModal);
+  }
 
   document.querySelectorAll('#activityModal [data-bs-dismiss="modal"]').forEach((btn) => {
     btn.addEventListener('click', closeActivityModal);
