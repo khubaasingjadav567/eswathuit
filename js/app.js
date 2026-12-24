@@ -11,7 +11,7 @@ import { renderHeader } from './components/header.js?v=20260917a';
 import { renderTicketDrawer } from './components/ticketDrawer.js?v=20260917a';
 import { showToast } from './components/toast.js?v=20260917a';
 
-import { renderDashboardView } from './views/dashboard.js?v=20261224a';
+import { renderDashboardView } from './views/dashboard.js?v=20261224b';
 import { renderIssuesView } from './views/issues.js?v=20260917a';
 import { renderGeographyView } from './views/geography.js?v=20260917a';
 import { renderRepeatedView } from './views/repeated.js?v=20260917a';

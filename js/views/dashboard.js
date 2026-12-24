@@ -12,7 +12,7 @@ import { AGING_GROUPS } from '../processing/agingEngine.js?v=20260917a';
 import { renderFilterBar } from '../components/filters.js?v=20260917a';
 import { renderKpiCards, renderSecondaryKpis } from '../components/kpiCards.js?v=20260917a';
 import { renderChart, barConfig, horizontalBarConfig, pieConfig, doughnutConfig, lineConfig, paletteColor } from '../components/charts.js?v=20260917a';
-import { navigate, escapeHtml, debounce, formatDate } from '../utils.js?v=20260917a';
+import { navigate, escapeHtml, eswathuTicketUrl } from '../utils.js?v=20260917a';
 import { openImportCenter } from './import.js?v=20260917a';
 import { loadDatasetFromBrowser, loadDatasetFromServer } from '../persistence.js?v=20260917a';
 import { processDataset } from '../processing/index.js?v=20260917a';
@@ -20,33 +20,29 @@ import { showToast } from '../components/toast.js?v=20260917a';
 import { isSuperAdmin } from '../auth.js?v=20260917a';
 
 let dashboardSearch = '';
+let outsideClickListener = null;
 
-function filterByDashboardSearch(tickets, query) {
-  const q = String(query || '').trim().toLowerCase();
-  if (!q) return tickets;
-  return tickets.filter((t) => {
-    const fields = [
-      t.ticketId,
-      t.summary,
-      t.description,
-      t.issueType,
-      t.originalStatus,
-      t.statusGroup,
-      t.assignedTo || 'Unassigned',
-      t.raisedDate ? formatDate(t.raisedDate) : '',
-      t.closedDate ? formatDate(t.closedDate) : '',
-      t.ageDays !== null ? `${t.ageDays}d` : '',
-      t.agingGroup,
-      t.division,
-      t.district,
-      t.taluk,
-      t.gp,
-      t.gpCode,
-      t.loginId,
-      t.repeatStatus === 'Repeated' ? `Repeated (${t.repeatCount})` : 'Unique',
-    ];
-    return fields.some((v) => String(v ?? '').toLowerCase().includes(q));
+function findTicketsById(tickets, query) {
+  const cleaned = String(query || '').trim().replace(/^#/, '');
+  if (!cleaned) return [];
+  const normalized = cleaned.replace(/^0+(?=\d)/, '');
+  const q = normalized.toLowerCase();
+
+  const matches = tickets.filter((t) => {
+    const id = String(t.ticketId ?? '');
+    return id.toLowerCase().includes(q) || id.toLowerCase().includes(cleaned.toLowerCase());
   });
+
+  matches.sort((a, b) => {
+    const aid = String(a.ticketId ?? '');
+    const bid = String(b.ticketId ?? '');
+    const aRank = aid === normalized ? 0 : aid.startsWith(normalized) ? 1 : 2;
+    const bRank = bid === normalized ? 0 : bid.startsWith(normalized) ? 1 : 2;
+    if (aRank !== bRank) return aRank - bRank;
+    return Number(bid) - Number(aid);
+  });
+
+  return matches.slice(0, 15);
 }
 
 export function renderDashboardView(root) {
@@ -57,7 +53,7 @@ export function renderDashboardView(root) {
     return;
   }
 
-  const tickets = filterByDashboardSearch(getFilteredDataset(), dashboardSearch);
+  const tickets = getFilteredDataset();
   const kpis = computeKpis(tickets);
   const dq = getState().dataQuality;
 
@@ -67,9 +63,10 @@ export function renderDashboardView(root) {
         <h1>Dashboard</h1>
         <p class="view-subtitle">Live overview of eSwathu issue tracker performance across Karnataka.</p>
       </div>
-      <div class="table-search" style="align-self:center;">
+      <div class="table-search" id="dashboard-search-wrap" style="align-self:center;position:relative;">
         <i class="bi bi-search"></i>
-        <input type="text" id="dashboard-search" placeholder="Search..." value="${escapeHtml(dashboardSearch)}" style="background:#fff;">
+        <input type="text" id="dashboard-search" placeholder="Search..." autocomplete="off" value="${escapeHtml(dashboardSearch)}" style="background:#fff;">
+        <div id="dashboard-search-dropdown" style="display:none;position:absolute;top:calc(100% + 4px);left:0;right:0;z-index:1000;background:#fff;border:1px solid var(--border-color-strong);border-radius:8px;box-shadow:0 8px 24px rgba(15,23,42,0.12);max-height:300px;overflow-y:auto;"></div>
       </div>
     </div>
     <div id="filter-bar-slot"></div>
@@ -100,17 +97,71 @@ export function renderDashboardView(root) {
   // Data-quality warning is now surfaced via the header notification bell
   // (see components/header.js) instead of a banner on this page.
 
+  const searchWrap = document.getElementById('dashboard-search-wrap');
   const searchInput = document.getElementById('dashboard-search');
-  const debouncedSearch = debounce((val) => {
-    dashboardSearch = val;
-    renderDashboardView(root);
-    const el = document.getElementById('dashboard-search');
-    if (el) {
-      el.focus();
-      el.setSelectionRange(el.value.length, el.value.length);
+  const dropdown = document.getElementById('dashboard-search-dropdown');
+
+  function updateSearchDropdown(query) {
+    if (!dropdown) return;
+    const raw = String(query || '').trim();
+    if (!raw) {
+      dropdown.style.display = 'none';
+      dropdown.innerHTML = '';
+      return;
     }
-  }, 260);
-  searchInput?.addEventListener('input', (e) => debouncedSearch(e.target.value));
+
+    const matches = findTicketsById(tickets, raw);
+    if (!matches.length) {
+      dropdown.innerHTML = `<div style="padding:10px 12px;font-size:12.5px;color:var(--text-muted);">No matching ticket ID found.</div>`;
+    } else {
+      dropdown.innerHTML = matches.map((t) => {
+        const statusColor = t.statusGroup === 'Closed / Resolved' ? '#16a34a' : '#dc3545';
+        return `
+          <a href="${eswathuTicketUrl(t.ticketId)}" target="eswathu_ticket_view" rel="noopener noreferrer"
+             style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;text-decoration:none;color:var(--text-primary);font-size:12.5px;border-bottom:1px solid #f1f5f9;"
+             onmouseover="this.style.background='#f8fafc'" onmouseout="this.style.background='#fff'">
+            <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+              <strong style="color:#2563eb;">#${escapeHtml(t.ticketId)}</strong>
+              ${t.summary ? `<span style="color:var(--text-secondary);margin-left:6px;">${escapeHtml(truncate(t.summary, 42))}</span>` : ''}
+            </span>
+            <span style="font-size:11px;font-weight:600;color:${statusColor};flex-shrink:0;">${escapeHtml(t.originalStatus || t.statusGroup || '')}</span>
+          </a>
+        `;
+      }).join('');
+    }
+    dropdown.style.display = 'block';
+  }
+
+  searchInput?.addEventListener('input', (e) => {
+    dashboardSearch = e.target.value;
+    updateSearchDropdown(dashboardSearch);
+  });
+
+  searchInput?.addEventListener('focus', () => {
+    if (dashboardSearch.trim()) updateSearchDropdown(dashboardSearch);
+  });
+
+  searchInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && dropdown) {
+      dropdown.style.display = 'none';
+    } else if (e.key === 'Enter') {
+      const firstLink = dropdown?.querySelector('a[href]');
+      if (firstLink) {
+        e.preventDefault();
+        firstLink.click();
+      }
+    }
+  });
+
+  if (outsideClickListener) {
+    document.removeEventListener('click', outsideClickListener);
+  }
+  outsideClickListener = (e) => {
+    if (dropdown && searchWrap && !searchWrap.contains(e.target)) {
+      dropdown.style.display = 'none';
+    }
+  };
+  document.addEventListener('click', outsideClickListener);
 
   renderFilterBar(document.getElementById('filter-bar-slot'), { collapsible: true, defaultExpanded: false, key: 'dashboard' });
   renderKpiCards(document.getElementById('kpi-cards-slot'), kpis);
