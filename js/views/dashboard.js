@@ -12,12 +12,42 @@ import { AGING_GROUPS } from '../processing/agingEngine.js?v=20260917a';
 import { renderFilterBar } from '../components/filters.js?v=20260917a';
 import { renderKpiCards, renderSecondaryKpis } from '../components/kpiCards.js?v=20260917a';
 import { renderChart, barConfig, horizontalBarConfig, pieConfig, doughnutConfig, lineConfig, paletteColor } from '../components/charts.js?v=20260917a';
-import { navigate, escapeHtml } from '../utils.js?v=20260917a';
+import { navigate, escapeHtml, debounce, formatDate } from '../utils.js?v=20260917a';
 import { openImportCenter } from './import.js?v=20260917a';
 import { loadDatasetFromBrowser, loadDatasetFromServer } from '../persistence.js?v=20260917a';
 import { processDataset } from '../processing/index.js?v=20260917a';
 import { showToast } from '../components/toast.js?v=20260917a';
 import { isSuperAdmin } from '../auth.js?v=20260917a';
+
+let dashboardSearch = '';
+
+function filterByDashboardSearch(tickets, query) {
+  const q = String(query || '').trim().toLowerCase();
+  if (!q) return tickets;
+  return tickets.filter((t) => {
+    const fields = [
+      t.ticketId,
+      t.summary,
+      t.description,
+      t.issueType,
+      t.originalStatus,
+      t.statusGroup,
+      t.assignedTo || 'Unassigned',
+      t.raisedDate ? formatDate(t.raisedDate) : '',
+      t.closedDate ? formatDate(t.closedDate) : '',
+      t.ageDays !== null ? `${t.ageDays}d` : '',
+      t.agingGroup,
+      t.division,
+      t.district,
+      t.taluk,
+      t.gp,
+      t.gpCode,
+      t.loginId,
+      t.repeatStatus === 'Repeated' ? `Repeated (${t.repeatCount})` : 'Unique',
+    ];
+    return fields.some((v) => String(v ?? '').toLowerCase().includes(q));
+  });
+}
 
 export function renderDashboardView(root) {
   if (!hasDataset()) {
@@ -27,7 +57,7 @@ export function renderDashboardView(root) {
     return;
   }
 
-  const tickets = getFilteredDataset();
+  const tickets = filterByDashboardSearch(getFilteredDataset(), dashboardSearch);
   const kpis = computeKpis(tickets);
   const dq = getState().dataQuality;
 
@@ -36,6 +66,10 @@ export function renderDashboardView(root) {
       <div>
         <h1>Dashboard</h1>
         <p class="view-subtitle">Live overview of eSwathu issue tracker performance across Karnataka.</p>
+      </div>
+      <div class="table-search" style="align-self:center;">
+        <i class="bi bi-search"></i>
+        <input type="text" id="dashboard-search" placeholder="Search..." value="${escapeHtml(dashboardSearch)}" style="background:#fff;">
       </div>
     </div>
     <div id="filter-bar-slot"></div>
@@ -65,6 +99,18 @@ export function renderDashboardView(root) {
 
   // Data-quality warning is now surfaced via the header notification bell
   // (see components/header.js) instead of a banner on this page.
+
+  const searchInput = document.getElementById('dashboard-search');
+  const debouncedSearch = debounce((val) => {
+    dashboardSearch = val;
+    renderDashboardView(root);
+    const el = document.getElementById('dashboard-search');
+    if (el) {
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+    }
+  }, 260);
+  searchInput?.addEventListener('input', (e) => debouncedSearch(e.target.value));
 
   renderFilterBar(document.getElementById('filter-bar-slot'), { collapsible: true, defaultExpanded: false, key: 'dashboard' });
   renderKpiCards(document.getElementById('kpi-cards-slot'), kpis);
