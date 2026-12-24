@@ -12,7 +12,7 @@ import { AGING_GROUPS } from '../processing/agingEngine.js?v=20260917a';
 import { renderFilterBar } from '../components/filters.js?v=20260917a';
 import { renderKpiCards, renderSecondaryKpis } from '../components/kpiCards.js?v=20260917a';
 import { renderChart, barConfig, horizontalBarConfig, pieConfig, doughnutConfig, lineConfig, paletteColor } from '../components/charts.js?v=20260917a';
-import { navigate, escapeHtml, eswathuTicketUrl } from '../utils.js?v=20260917a';
+import { navigate, escapeHtml, eswathuTicketUrl, formatDate } from '../utils.js?v=20260917a';
 import { openImportCenter } from './import.js?v=20260917a';
 import { loadDatasetFromBrowser, loadDatasetFromServer } from '../persistence.js?v=20260917a';
 import { processDataset } from '../processing/index.js?v=20260917a';
@@ -22,24 +22,45 @@ import { isSuperAdmin } from '../auth.js?v=20260917a';
 let dashboardSearch = '';
 let outsideClickListener = null;
 
-function findTicketsById(tickets, query) {
-  const cleaned = String(query || '').trim().replace(/^#/, '');
-  if (!cleaned) return [];
-  const normalized = cleaned.replace(/^0+(?=\d)/, '');
-  const q = normalized.toLowerCase();
+function findTicketsByQuery(tickets, query) {
+  const raw = String(query || '').trim();
+  if (!raw) return [];
+  const q = raw.toLowerCase();
+  const idCleaned = raw.replace(/^#/, '');
+  const idNormalized = idCleaned.replace(/^0+(?=\d)/, '').toLowerCase();
 
   const matches = tickets.filter((t) => {
-    const id = String(t.ticketId ?? '');
-    return id.toLowerCase().includes(q) || id.toLowerCase().includes(cleaned.toLowerCase());
+    const fields = [
+      t.ticketId,
+      t.summary,
+      t.description,
+      t.issueType,
+      t.originalStatus,
+      t.statusGroup,
+      t.assignedTo || 'Unassigned',
+      t.raisedDate ? formatDate(t.raisedDate) : '',
+      t.closedDate ? formatDate(t.closedDate) : '',
+      t.ageDays !== null ? `${t.ageDays}d` : '',
+      t.agingGroup,
+      t.division,
+      t.district,
+      t.taluk,
+      t.gp,
+      t.gpCode,
+      t.loginId,
+      t.repeatStatus === 'Repeated' ? `Repeated (${t.repeatCount})` : 'Unique',
+    ];
+    return fields.some((v) => String(v ?? '').toLowerCase().includes(q))
+      || (idNormalized && String(t.ticketId ?? '').toLowerCase().includes(idNormalized));
   });
 
   matches.sort((a, b) => {
-    const aid = String(a.ticketId ?? '');
-    const bid = String(b.ticketId ?? '');
-    const aRank = aid === normalized ? 0 : aid.startsWith(normalized) ? 1 : 2;
-    const bRank = bid === normalized ? 0 : bid.startsWith(normalized) ? 1 : 2;
+    const aid = String(a.ticketId ?? '').toLowerCase();
+    const bid = String(b.ticketId ?? '').toLowerCase();
+    const aRank = aid === idNormalized ? 0 : aid.startsWith(idNormalized) ? 1 : aid.includes(idNormalized) ? 2 : 3;
+    const bRank = bid === idNormalized ? 0 : bid.startsWith(idNormalized) ? 1 : bid.includes(idNormalized) ? 2 : 3;
     if (aRank !== bRank) return aRank - bRank;
-    return Number(bid) - Number(aid);
+    return Number(b.ticketId) - Number(a.ticketId);
   });
 
   return matches.slice(0, 15);
@@ -110,9 +131,9 @@ export function renderDashboardView(root) {
       return;
     }
 
-    const matches = findTicketsById(tickets, raw);
+    const matches = findTicketsByQuery(tickets, raw);
     if (!matches.length) {
-      dropdown.innerHTML = `<div style="padding:10px 12px;font-size:12.5px;color:var(--text-muted);">No matching ticket ID found.</div>`;
+      dropdown.innerHTML = `<div style="padding:10px 12px;font-size:12.5px;color:var(--text-muted);">No matching tickets found.</div>`;
     } else {
       dropdown.innerHTML = matches.map((t) => {
         const statusColor = t.statusGroup === 'Closed / Resolved' ? '#16a34a' : '#dc3545';
