@@ -55,13 +55,21 @@ export function renderHeader() {
   );
   const hasNotifs = hasWarnings || cookieExpired;
 
+  const lastCheckedDate = state.liveSyncStatus?.checkedAt ? new Date(state.liveSyncStatus.checkedAt) : null;
+  const displayUpdatedAt = (lastCheckedDate && !isNaN(lastCheckedDate.getTime()) && (!meta.importedAt || lastCheckedDate > meta.importedAt))
+    ? lastCheckedDate
+    : meta.importedAt;
+  const updatedTooltip = (meta.importedAt && displayUpdatedAt !== meta.importedAt)
+    ? ` title="Last data change: ${escapeHtml(formatDateTime(meta.importedAt))}"`
+    : '';
+
   header.innerHTML = `
     <button class="header-menu-btn" id="header-menu-btn" aria-label="Open menu"><i class="bi bi-list"></i></button>
     <div class="header-titles">
       <div class="header-title">eSwathu Issue Tracking Reporter</div>
       <div class="header-meta">
         <span><i class="bi bi-file-earmark"></i>${meta.filename ? meta.filename : 'No file imported'}</span>
-        ${meta.importedAt ? `<span><i class="bi bi-clock-history"></i>Updated ${formatDateTime(meta.importedAt)}</span>` : ''}
+        ${displayUpdatedAt ? `<span${updatedTooltip}><i class="bi bi-clock-history"></i>Updated ${formatDateTime(displayUpdatedAt)}</span>` : ''}
         ${hasDataset() ? `<span><i class="bi bi-hash"></i>${state.processedDataset.length} records</span>` : ''}
         ${hasDataset() ? `<span><i class="bi bi-funnel"></i>${filtered.length} in view</span>` : ''}
       </div>

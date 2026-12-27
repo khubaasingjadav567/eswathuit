@@ -7,7 +7,7 @@
 import { getState, setState, subscribe } from './state.js?v=20260917a';
 import { parseHash, formatDateTime } from './utils.js?v=20260917a';
 import { renderSidebar } from './components/sidebar.js?v=20261227a';
-import { renderHeader } from './components/header.js?v=20260917a';
+import { renderHeader } from './components/header.js?v=20261227a';
 import { renderTicketDrawer } from './components/ticketDrawer.js?v=20260917a';
 import { showToast } from './components/toast.js?v=20260917a';
 
