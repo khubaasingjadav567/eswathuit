@@ -3,7 +3,7 @@
 // ==========================================================================
 
 import { getFilteredDataset, hasDataset } from '../state.js?v=20260917a';
-import { renderFilterBar } from '../components/filters.js?v=20260917a';
+import { renderFilterBar } from '../components/filters.js?v=20261227f';
 import { renderDataTable } from '../components/tables.js?v=20260917a';
 import { openTicketDrawer } from '../components/ticketDrawer.js?v=20260917a';
 import { formatDate, escapeHtml, ticketIdLinkHtml } from '../utils.js?v=20260917a';

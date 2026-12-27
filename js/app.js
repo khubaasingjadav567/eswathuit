@@ -11,8 +11,8 @@ import { renderHeader } from './components/header.js?v=20261227c';
 import { renderTicketDrawer } from './components/ticketDrawer.js?v=20260917a';
 import { showToast } from './components/toast.js?v=20260917a';
 
-import { renderDashboardView } from './views/dashboard.js?v=20261227e';
-import { renderIssuesView } from './views/issues.js?v=20260917a';
+import { renderDashboardView } from './views/dashboard.js?v=20261227f';
+import { renderIssuesView } from './views/issues.js?v=20261227f';
 import { renderGeographyView } from './views/geography.js?v=20260917a';
 import { renderRepeatedView } from './views/repeated.js?v=20260917a';
 import { renderAgingView } from './views/aging.js?v=20260917a';
@@ -20,12 +20,12 @@ import { renderTrendsView } from './views/trends.js?v=20260917a';
 import { renderAssignmentView } from './views/assignment.js?v=20260929a';
 import { renderQualityView } from './views/quality.js?v=20260917a';
 import { renderRawRecordsView } from './views/rawRecords.js?v=20260917a';
-import { renderMasterDataView } from './views/masterData.js?v=20261227e';
+import { renderMasterDataView } from './views/masterData.js?v=20261227f';
 import { renderTeamView } from './views/team/index.js?v=20261107c';
 import { renderCoreReportsView } from './views/coreReports/index.js?v=20261227o';
-import { openImportCenter } from './views/import.js?v=20261227e';
+import { openImportCenter } from './views/import.js?v=20261227f';
 import { loadDatasetFromBrowser, loadDatasetFromServer, loadServerImportMeta, loadLiveSyncStatus } from './persistence.js?v=20261227c';
-import { processDataset } from './processing/index.js?v=20261227e';
+import { processDataset } from './processing/index.js?v=20261227f';
 import { loadUsers, loadSessionFromStorage, applySessionToFilters, isSuperAdmin } from './auth.js?v=20260917a';
 import { renderLoginView } from './views/login.js?v=20260917a';
 

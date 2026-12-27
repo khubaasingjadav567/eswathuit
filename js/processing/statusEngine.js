@@ -16,13 +16,8 @@ export const STATUS_GROUP = {
 
 const CLOSED_RE = /(resolved|closed)/i;
 
-export function classifyStatusGroup(originalStatus, resolution = '') {
+export function classifyStatusGroup(originalStatus) {
   const s = String(originalStatus ?? '').trim();
-  const r = String(resolution ?? '').trim();
   if (!s) return STATUS_GROUP.OPEN; // unknown/blank status treated as open (flagged separately in Data Quality)
-  // Tickets marked Status = Resolved with Resolution = open remain active/unresolved in MantisBT.
-  if (/^resolved$/i.test(s) && /^open$/i.test(r)) {
-    return STATUS_GROUP.OPEN;
-  }
   return CLOSED_RE.test(s) ? STATUS_GROUP.CLOSED : STATUS_GROUP.OPEN;
 }

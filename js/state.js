@@ -55,6 +55,7 @@ const state = {
     gp: '',
     issueType: '',
     statusGroup: '',
+    resolution: '',
     assignedTo: '',
     fromDate: '',
     toDate: '',
@@ -141,6 +142,7 @@ export function clearFilters() {
     division: lockedDivision(), district: lockedDistrict(), taluk: '', gp: '',
     issueType: defaultType,
     statusGroup: defaultStatus,
+    resolution: '',
     assignedTo: '', fromDate: '', toDate: '', month: '', year: '',
     search: state.filters.search, // keep table search independent of "Clear Filters"
   };
@@ -172,6 +174,7 @@ export function getFilteredDataset() {
     if (f.gp && t.gp !== f.gp) return false;
     if (f.issueType && t.issueType !== f.issueType) return false;
     if (f.statusGroup && t.statusGroup !== f.statusGroup) return false;
+    if (f.resolution && String(t.resolution ?? '').toLowerCase() !== String(f.resolution).toLowerCase()) return false;
     if (f.assignedTo && t.assignedTo !== f.assignedTo) return false;
     if (f.year && String(t.raisedYear ?? '') !== String(f.year)) return false;
     if (f.month && t.raisedMonthKey !== f.month) return false;
@@ -187,7 +190,7 @@ export function getFilteredDataset() {
 export function hasActiveFilters() {
   const f = state.filters;
   return Boolean(f.division || f.district || f.taluk || f.gp || f.issueType ||
-    f.statusGroup || f.assignedTo || f.fromDate || f.toDate || f.month || f.year);
+    f.statusGroup || f.resolution || f.assignedTo || f.fromDate || f.toDate || f.month || f.year);
 }
 
 export function findTicketById(ticketId) {

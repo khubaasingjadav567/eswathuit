@@ -57,6 +57,7 @@ export function renderFilterBar(container, opts = {}) {
 
   const issueTypes = distinctSorted(all.map((t) => t.issueType));
   const statuses = distinctSorted(all.map((t) => t.statusGroup));
+  const resolutions = distinctSorted(all.map((t) => t.resolution));
   const assignees = distinctSorted(all.map((t) => t.assignedTo));
   const years = availableYears(all);
   const months = availableMonths(all);
@@ -70,6 +71,7 @@ export function renderFilterBar(container, opts = {}) {
     ['gp', 'Gram Panchayat', gps],
     ['issueType', 'Issue Type', issueTypes],
     ['statusGroup', 'Status', statuses],
+    ['resolution', 'Resolution', resolutions],
     ['assignedTo', 'Assigned To', assignees],
   ];
 
@@ -200,7 +202,7 @@ export function renderFilterBar(container, opts = {}) {
 function renderChips(f, divisionLocked, districtLocked) {
   const labels = {
     division: 'Division', district: 'District', taluk: 'Taluk', gp: 'GP',
-    issueType: 'Type', statusGroup: 'Status', assignedTo: 'Assigned',
+    issueType: 'Type', statusGroup: 'Status', resolution: 'Resolution', assignedTo: 'Assigned',
     fromDate: 'From', toDate: 'To', month: 'Month', year: 'Year',
   };
   return Object.entries(f)
