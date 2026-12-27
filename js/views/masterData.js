@@ -8,7 +8,8 @@ import { getState, setState, hasDataset, resetDataset } from '../state.js?v=2026
 import { showToast } from '../components/toast.js?v=20260917a';
 import { escapeHtml, navigate } from '../utils.js?v=20260917a';
 import { processDataset } from '../processing/index.js?v=20260917a';
-import { clearDatasetFromBrowser, hasSavedDataset, saveDatasetToServer, loadServerImportMeta, saveEswathuCookie } from '../persistence.js?v=20260917a';
+import { openImportCenter } from './import.js?v=20260917a';
+import { clearDatasetFromBrowser, hasSavedDataset, saveDatasetToServer, loadServerImportMeta, saveEswathuCookie } from '../persistence.js?v=20261227c';
 
 export function renderMasterDataView(root) {
   const state = getState();
@@ -65,6 +66,7 @@ export function renderMasterDataView(root) {
         it. This browser also keeps a local cache as a fallback.
       </p>
       <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+        <button class="btn-import" id="master-import-btn"><i class="bi bi-cloud-upload"></i><span class="btn-label">Import Latest Data</span></button>
         <button class="btn-outline-sm" id="clear-dataset-btn" ${hasDataset() ? '' : 'disabled'}><i class="bi bi-trash"></i> Clear Current Dataset (this view only)</button>
         <button class="btn-outline-sm" id="force-sync-btn" ${hasDataset() ? '' : 'disabled'}><i class="bi bi-cloud-upload"></i> Sync to Server Now</button>
         <span class="text-muted-sm" style="align-self:center;">${hasSavedDataset() ? 'A dataset is cached in this browser.' : 'No dataset cached in this browser.'}</span>
@@ -118,6 +120,7 @@ export function renderMasterDataView(root) {
 
   document.getElementById('gp-master-upload')?.addEventListener('change', (e) => handleMasterUpload(e, 'gpMaster'));
   document.getElementById('division-mapping-upload')?.addEventListener('change', (e) => handleMasterUpload(e, 'divisionMapping'));
+  document.getElementById('master-import-btn')?.addEventListener('click', () => openImportCenter());
   document.getElementById('clear-dataset-btn')?.addEventListener('click', () => {
     resetDataset();
     clearDatasetFromBrowser();

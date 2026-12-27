@@ -98,7 +98,6 @@ export function renderHeader() {
           </div>
         ` : ''}
       </div>
-      ${isSuperAdmin(state.session) ? `<button class="btn-import" id="header-import-btn"><i class="bi bi-cloud-upload"></i><span class="btn-label">Import Latest Data</span></button>` : ''}
       ${state.session ? `
         <div class="user-chip" title="${
           state.session.role === 'DIVISION' ? 'Scoped to ' + state.session.division

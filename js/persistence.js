@@ -93,12 +93,45 @@ export async function loadServerImportMeta() {
 }
 
 /** Fetches the shared dataset every browser/device should see. Returns
- *  null if none has been imported yet, or if the fetch fails. */
-export async function loadDatasetFromServer() {
+ *  null if none has been imported yet, or if the fetch fails.
+ *  Optional onProgress(pct, label) callback reports live download progress. */
+export async function loadDatasetFromServer(onProgress = null) {
   try {
+    onProgress?.(8, 'Connecting to server…');
     const res = await fetch(`data/latest-dataset.json?ts=${Date.now()}`, { cache: 'no-store' });
     if (!res.ok) return null;
-    const payload = await res.json();
+
+    let text = '';
+    const contentLength = Number(res.headers.get('content-length') || 0);
+    if (res.body && typeof res.body.getReader === 'function' && onProgress) {
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder('utf-8');
+      let received = 0;
+      let chunks = [];
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        received += value.byteLength;
+        const mb = (received / 1048576).toFixed(1);
+        if (contentLength > 0) {
+          const pct = Math.min(82, Math.max(10, Math.round(10 + (received / contentLength) * 72)));
+          const totalMb = (contentLength / 1048576).toFixed(1);
+          onProgress(pct, `Downloading dataset… ${mb} / ${totalMb} MB`);
+        } else {
+          // Gzipped responses may omit uncompressed Content-Length
+          const pct = Math.min(82, 12 + Math.round(Math.min(received / (4 * 1048576), 1) * 70));
+          onProgress(pct, `Downloading dataset… ${mb} MB`);
+        }
+      }
+      for (const c of chunks) text += decoder.decode(c, { stream: true });
+      text += decoder.decode();
+    } else {
+      text = await res.text();
+    }
+
+    onProgress?.(86, 'Reading issue records…');
+    const payload = JSON.parse(text);
     if (!payload || !payload.rawDataset?.length) return null;
     if (payload.importMeta?.importedAt) payload.importMeta.importedAt = new Date(payload.importMeta.importedAt);
     return payload;

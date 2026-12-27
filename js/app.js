@@ -7,11 +7,11 @@
 import { getState, setState, subscribe } from './state.js?v=20260917a';
 import { parseHash, formatDateTime } from './utils.js?v=20260917a';
 import { renderSidebar } from './components/sidebar.js?v=20261227a';
-import { renderHeader } from './components/header.js?v=20261227a';
+import { renderHeader } from './components/header.js?v=20261227c';
 import { renderTicketDrawer } from './components/ticketDrawer.js?v=20260917a';
 import { showToast } from './components/toast.js?v=20260917a';
 
-import { renderDashboardView } from './views/dashboard.js?v=20261224c';
+import { renderDashboardView } from './views/dashboard.js?v=20261227c';
 import { renderIssuesView } from './views/issues.js?v=20260917a';
 import { renderGeographyView } from './views/geography.js?v=20260917a';
 import { renderRepeatedView } from './views/repeated.js?v=20260917a';
@@ -20,11 +20,11 @@ import { renderTrendsView } from './views/trends.js?v=20260917a';
 import { renderAssignmentView } from './views/assignment.js?v=20260929a';
 import { renderQualityView } from './views/quality.js?v=20260917a';
 import { renderRawRecordsView } from './views/rawRecords.js?v=20260917a';
-import { renderMasterDataView } from './views/masterData.js?v=20261227b';
+import { renderMasterDataView } from './views/masterData.js?v=20261227c';
 import { renderTeamView } from './views/team/index.js?v=20261107c';
 import { renderCoreReportsView } from './views/coreReports/index.js?v=20261227o';
 import { openImportCenter } from './views/import.js?v=20260917a';
-import { loadDatasetFromBrowser, loadDatasetFromServer, loadServerImportMeta, loadLiveSyncStatus } from './persistence.js?v=20260917a';
+import { loadDatasetFromBrowser, loadDatasetFromServer, loadServerImportMeta, loadLiveSyncStatus } from './persistence.js?v=20261227c';
 import { processDataset } from './processing/index.js?v=20260917a';
 import { loadUsers, loadSessionFromStorage, applySessionToFilters, isSuperAdmin } from './auth.js?v=20260917a';
 import { renderLoginView } from './views/login.js?v=20260917a';
@@ -118,14 +118,39 @@ async function loadMasterData() {
  *  data than another device, but it never falls back to "no data" if
  *  either source has something. This does not touch permanent master
  *  data. */
+function updateDatasetLoadProgress(pct, label) {
+  const safePct = Math.max(0, Math.min(100, Math.round(pct)));
+  const s = getState();
+  s.datasetLoadProgress = safePct;
+  s.datasetLoadLabel = label;
+  const bar = document.getElementById('dataset-load-bar');
+  const lbl = document.getElementById('dataset-load-label');
+  const pctEl = document.getElementById('dataset-load-pct');
+  if (bar) {
+    bar.style.width = `${safePct}%`;
+    bar.setAttribute('aria-valuenow', String(safePct));
+  }
+  if (lbl) lbl.textContent = label;
+  if (pctEl) pctEl.textContent = `${safePct}%`;
+}
+
 async function autoRestoreSavedDataset() {
   const state = getState();
-  if (!state.masterData.loaded) return;
+  if (!state.masterData.loaded) {
+    setState({ datasetLoading: false, datasetLoadProgress: 0, datasetLoadLabel: '' });
+    return;
+  }
 
-  const saved = (await loadDatasetFromServer()) || loadDatasetFromBrowser();
-  if (!saved || !saved.rawDataset?.length) return;
+  setState({ datasetLoading: true, datasetLoadProgress: 5, datasetLoadLabel: 'Loading latest issue data…' });
+  const saved = (await loadDatasetFromServer(updateDatasetLoadProgress)) || loadDatasetFromBrowser();
+  if (!saved || !saved.rawDataset?.length) {
+    setState({ datasetLoading: false, datasetLoadProgress: 0, datasetLoadLabel: '' });
+    return;
+  }
 
   try {
+    updateDatasetLoadProgress(92, `Processing ${saved.rawDataset.length.toLocaleString()} records…`);
+    await new Promise((r) => setTimeout(r, 20)); // allow browser to paint 92%
     const { processedDataset, dataQuality } = processDataset(saved.rawDataset, saved.columnMap, state.masterData, new Date());
     setState({
       rawDataset: saved.rawDataset,
@@ -133,10 +158,14 @@ async function autoRestoreSavedDataset() {
       dataQuality,
       columnMap: saved.columnMap,
       importMeta: saved.importMeta,
+      datasetLoading: false,
+      datasetLoadProgress: 100,
+      datasetLoadLabel: '',
     });
     showToast(`Loaded the latest imported dataset (${saved.importMeta?.filename || 'unnamed file'}, ${processedDataset.length} records).`, 'info', 4500);
   } catch (err) {
     console.error('[app] failed to restore saved dataset', err);
+    setState({ datasetLoading: false, datasetLoadProgress: 0, datasetLoadLabel: '' });
   }
 }
 
@@ -285,8 +314,8 @@ function renderCurrentView(force = false) {
     return;
   }
 
-  // Analytics views: only re-render if the route changed, or if dataset was updated, or if filters changed.
-  const datasetTs = state.importMeta?.importedAt || null;
+  // Analytics views: only re-render if the route changed, dataset/loading state changed, or filters changed.
+  const datasetTs = `${state.importMeta?.importedAt || ''}|${state.datasetLoading ? 'L' : 'R'}`;
   const filtersHash = JSON.stringify(state.filters);
   const routeChanged = (routeKey !== lastRenderedRouteKey);
   const datasetChanged = (datasetTs !== lastRenderedDatasetTs);
@@ -396,7 +425,12 @@ subscribe(renderApp);
 
   const restoredSession = loadSessionFromStorage();
   if (restoredSession) {
-    setState({ session: restoredSession });
+    setState({
+      session: restoredSession,
+      datasetLoading: true,
+      datasetLoadProgress: 5,
+      datasetLoadLabel: 'Loading latest issue data…',
+    });
     applySessionToFilters(restoredSession);
     const filterPatch = getRouteFilterPatch(getState().route.segments);
     if (Object.keys(filterPatch).length > 0) {

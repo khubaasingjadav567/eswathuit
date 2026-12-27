@@ -14,7 +14,7 @@ import { renderKpiCards, renderSecondaryKpis } from '../components/kpiCards.js?v
 import { renderChart, barConfig, horizontalBarConfig, pieConfig, doughnutConfig, lineConfig, paletteColor } from '../components/charts.js?v=20260917a';
 import { navigate, escapeHtml, eswathuTicketUrl, formatDate } from '../utils.js?v=20260917a';
 import { openImportCenter } from './import.js?v=20260917a';
-import { loadDatasetFromBrowser, loadDatasetFromServer } from '../persistence.js?v=20260917a';
+import { loadDatasetFromBrowser, loadDatasetFromServer } from '../persistence.js?v=20261227c';
 import { processDataset } from '../processing/index.js?v=20260917a';
 import { showToast } from '../components/toast.js?v=20260917a';
 import { isSuperAdmin } from '../auth.js?v=20260917a';
@@ -68,6 +68,13 @@ function findTicketsByQuery(tickets, query) {
 
 export function renderDashboardView(root) {
   if (!hasDataset()) {
+    if (getState().datasetLoading) {
+      root.innerHTML = loadingDashboardHtml(
+        getState().datasetLoadProgress ?? 10,
+        getState().datasetLoadLabel || 'Loading latest issue data…'
+      );
+      return;
+    }
     root.innerHTML = emptyDashboardHtml();
     document.getElementById('empty-import-btn')?.addEventListener('click', () => openImportCenter());
     document.getElementById('reload-dataset-btn')?.addEventListener('click', () => reloadSavedDataset());
@@ -292,6 +299,31 @@ function countBy(arr, keyFn) {
 function truncate(str, n) {
   const s = String(str || '');
   return s.length > n ? s.slice(0, n - 1) + '…' : s;
+}
+
+function loadingDashboardHtml(pct = 10, label = 'Loading latest issue data…') {
+  const safePct = Math.max(5, Math.min(100, Number(pct) || 10));
+  return `
+    <div class="view-heading">
+      <div>
+        <h1>Dashboard</h1>
+        <p class="view-subtitle">Fetching the latest eSwathu issue dataset from the server…</p>
+      </div>
+    </div>
+    <div class="section-card">
+      <div class="empty-state" style="max-width:480px;margin:28px auto;">
+        <div class="spinner-border text-primary" role="status" style="width:2.4rem;height:2.4rem;margin-bottom:14px;"></div>
+        <h3 style="margin-bottom:6px;">Loading issue data…</h3>
+        <p id="dataset-load-label" style="margin-bottom:14px;">${escapeHtml(label)}</p>
+        <div class="progress" style="height:10px;width:100%;border-radius:999px;background:#e2e8f0;overflow:hidden;">
+          <div id="dataset-load-bar" class="progress-bar progress-bar-striped progress-bar-animated bg-primary"
+            role="progressbar" style="width:${safePct}%;transition:width 0.25s ease;"
+            aria-valuenow="${safePct}" aria-valuemin="0" aria-valuemax="100"></div>
+        </div>
+        <div id="dataset-load-pct" style="font-size:0.8rem;color:#64748b;margin-top:8px;font-weight:600;">${safePct}%</div>
+      </div>
+    </div>
+  `;
 }
 
 function emptyDashboardHtml() {
