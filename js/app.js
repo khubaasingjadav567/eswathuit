@@ -25,7 +25,7 @@ import { renderTeamView } from './views/team/index.js?v=20261107c';
 import { renderCoreReportsView } from './views/coreReports/index.js?v=20261227o';
 import { openImportCenter } from './views/import.js?v=20260917a';
 import { loadDatasetFromBrowser, loadDatasetFromServer, loadServerImportMeta, loadLiveSyncStatus } from './persistence.js?v=20261227c';
-import { processDataset } from './processing/index.js?v=20260917a';
+import { processDataset } from './processing/index.js?v=20261227d';
 import { loadUsers, loadSessionFromStorage, applySessionToFilters, isSuperAdmin } from './auth.js?v=20260917a';
 import { renderLoginView } from './views/login.js?v=20260917a';
 

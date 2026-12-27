@@ -12,7 +12,7 @@ import { mapDivisionFromCategory } from './divisionMapper.js?v=20260917a';
 import { mapGpFromLoginId, mapGpFromDirectCode } from './gpMapper.js?v=20260917a';
 import { computeAging } from './agingEngine.js?v=20260917a';
 import { detectRepeats, detectNearDuplicates } from './repeatEngine.js?v=20260917a';
-import { normalizeSummary } from '../utils.js?v=20260917a';
+import { normalizeSummary } from '../utils.js?v=20261227d';
 
 /**
  * @param {object[]} rawRows source rows exactly as parsed from the file
