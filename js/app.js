@@ -6,7 +6,7 @@
 
 import { getState, setState, subscribe } from './state.js?v=20260917a';
 import { parseHash, formatDateTime } from './utils.js?v=20260917a';
-import { renderSidebar } from './components/sidebar.js?v=20260917a';
+import { renderSidebar } from './components/sidebar.js?v=20261227a';
 import { renderHeader } from './components/header.js?v=20260917a';
 import { renderTicketDrawer } from './components/ticketDrawer.js?v=20260917a';
 import { showToast } from './components/toast.js?v=20260917a';
@@ -20,8 +20,9 @@ import { renderTrendsView } from './views/trends.js?v=20260917a';
 import { renderAssignmentView } from './views/assignment.js?v=20260929a';
 import { renderQualityView } from './views/quality.js?v=20260917a';
 import { renderRawRecordsView } from './views/rawRecords.js?v=20260917a';
-import { renderMasterDataView } from './views/masterData.js?v=20260917a';
+import { renderMasterDataView } from './views/masterData.js?v=20261227a';
 import { renderTeamView } from './views/team/index.js?v=20261107c';
+import { renderCoreReportsView } from './views/coreReports/index.js?v=20261227o';
 import { openImportCenter } from './views/import.js?v=20260917a';
 import { loadDatasetFromBrowser, loadDatasetFromServer, loadServerImportMeta, loadLiveSyncStatus } from './persistence.js?v=20260917a';
 import { processDataset } from './processing/index.js?v=20260917a';
@@ -258,6 +259,7 @@ window.addEventListener('hashchange', onHashChange);
 let lastRenderedRouteKey = null;
 let lastRenderedDatasetTs = null;
 let lastRenderedFiltersHash = null;
+let activeViewCleanup = null;
 
 function renderCurrentView(force = false) {
   const root = document.getElementById(VIEW_ROOT_ID);
@@ -276,10 +278,10 @@ function renderCurrentView(force = false) {
     return;
   }
 
-  // Team views: each sub-view manages its own data fetching, forms, and DOM lifecycle via api/team/*.php.
+  // Team & Core Reports views: each sub-view manages its own data fetching, forms, and DOM lifecycle.
   // They do not depend on rawDataset, processedDataset, or liveSyncStatus.
-  // Never re-render a team view unless the route actually changed!
-  if (top === 'team' && !force && routeKey === lastRenderedRouteKey) {
+  // Never re-render them unless the route actually changed!
+  if ((top === 'team' || top === 'core-reports') && !force && routeKey === lastRenderedRouteKey) {
     return;
   }
 
@@ -298,6 +300,11 @@ function renderCurrentView(force = false) {
   lastRenderedDatasetTs = datasetTs;
   lastRenderedFiltersHash = filtersHash;
 
+  if (typeof activeViewCleanup === 'function') {
+    try { activeViewCleanup(); } catch { /* ignore */ }
+    activeViewCleanup = null;
+  }
+
   root.scrollTop = 0;
 
   switch (top) {
@@ -311,6 +318,14 @@ function renderCurrentView(force = false) {
     case 'quality': renderQualityView(root, a); break;
     case 'raw': renderRawRecordsView(root); break;
     case 'team': renderTeamView(root, a || 'dashboard', b); break;
+    case 'core-reports':
+      renderCoreReportsView(root, a || 'report21', b).then((cleanup) => {
+        if (typeof cleanup === 'function') {
+          if (lastRenderedRouteKey === routeKey) activeViewCleanup = cleanup;
+          else { try { cleanup(); } catch { /* ignore */ } }
+        }
+      });
+      break;
     case 'master-data':
       if (!isSuperAdmin(getState().session)) {
         showToast('Master Data / Settings is restricted to Super Admin accounts.', 'warning');

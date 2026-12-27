@@ -74,6 +74,22 @@ export function renderMasterDataView(root) {
 
     <div class="section-card">
       <div class="section-card-head">
+        <h2>Live Sync — MantisBT REST API (Permanent Token)</h2>
+        <span class="section-sub">Replaces expiring cookies using your <code>eswathu-IssueTraker</code> API token</span>
+      </div>
+      <p class="text-muted-sm" style="margin-bottom:10px;">
+        Configure <code>api/mantis_config.php</code> on the server (copy from <code>api/mantis_config.example.php</code>)
+        with your permanent MantisBT token. Your token stays strictly on the server and never expires unless revoked.
+      </p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+        <button class="btn-outline-sm" id="mantis-test-btn"><i class="bi bi-plug"></i> Test API Token</button>
+        <button class="btn-outline-sm" id="mantis-sync-btn"><i class="bi bi-arrow-repeat"></i> Sync Live Issues Now</button>
+      </div>
+      <div id="mantis-sync-status-line" style="margin-top:10px;"></div>
+    </div>
+
+    <div class="section-card">
+      <div class="section-card-head">
         <h2>Live Sync — eSwathu Session Cookie</h2>
         <span class="section-sub">Fixes "session rejected" / "cookie has expired" errors in the live-sync cron log</span>
       </div>
@@ -109,8 +125,40 @@ export function renderMasterDataView(root) {
   });
   document.getElementById('force-sync-btn')?.addEventListener('click', () => forceSyncToServer());
   document.getElementById('save-eswathu-cookie-btn')?.addEventListener('click', () => handleSaveEswathuCookie());
+  document.getElementById('mantis-test-btn')?.addEventListener('click', () => handleMantisAction('test'));
+  document.getElementById('mantis-sync-btn')?.addEventListener('click', () => handleMantisAction('sync'));
 
   checkServerSyncStatus();
+}
+
+async function handleMantisAction(action) {
+  const statusEl = document.getElementById('mantis-sync-status-line');
+  const btn = document.getElementById(action === 'sync' ? 'mantis-sync-btn' : 'mantis-test-btn');
+  if (btn) btn.disabled = true;
+  if (statusEl) statusEl.innerHTML = `<span class="text-muted-sm">${action === 'sync' ? 'Syncing all live issues from MantisBT REST API…' : 'Testing API token connection…'}</span>`;
+  try {
+    const res = await fetch(`api/mantis_sync.php?action=${action}`, {
+      method: action === 'sync' ? 'POST' : 'GET',
+      headers: { 'X-Import-Token': '96f742679dd756f1f6d107b069900bc8761cc7d83cf012b7' },
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.ok) {
+      if (statusEl) statusEl.innerHTML = `<span class="badge-pill badge-red"><i class="bi bi-x-circle"></i> ${escapeHtml(json?.error || `HTTP ${res.status}`)}</span>`;
+      return;
+    }
+    if (action === 'test') {
+      if (statusEl) statusEl.innerHTML = `<span class="badge-pill badge-green"><i class="bi bi-check-circle"></i> Connected (sample ticket #${escapeHtml(json.sampleId ?? '—')})</span>`;
+      showToast('MantisBT API token verified!', 'success');
+    } else {
+      if (statusEl) statusEl.innerHTML = `<span class="badge-pill badge-green"><i class="bi bi-check-circle"></i> Synced ${Number(json.totalIssues || 0).toLocaleString()} issues (${json.pagesFetched} page(s)). Reloading…</span>`;
+      showToast(`Synced ${Number(json.totalIssues || 0).toLocaleString()} live issues from MantisBT.`, 'success');
+      setTimeout(() => window.location.reload(), 1200);
+    }
+  } catch (err) {
+    if (statusEl) statusEl.innerHTML = `<span class="badge-pill badge-red"><i class="bi bi-x-circle"></i> ${escapeHtml(err.message)}</span>`;
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 
 async function handleSaveEswathuCookie() {

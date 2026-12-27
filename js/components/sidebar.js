@@ -37,6 +37,12 @@ const NAV_SECTIONS = [
     ],
   },
   {
+    label: 'eSwathu Live Reports',
+    items: [
+      { icon: 'bi-bar-chart-steps', label: 'Bhu-Guarantee Progress', segments: ['core-reports', 'report21'] },
+    ],
+  },
+  {
     label: 'Team Management',
     items: [
       { icon: 'bi-grid-1x2', label: 'Team Dashboard', segments: ['team', 'dashboard'] },

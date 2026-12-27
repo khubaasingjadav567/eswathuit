@@ -1,0 +1,196 @@
+/**
+ * Zero-dependency ES Module client for the eSwathu Core Report API.
+ * Works directly in browsers (CORS: Access-Control-Allow-Origin: *) and Node.js 20+.
+ *
+ * Base URL: https://eswathu.karnataka.gov.in/eswathu_report_api/api
+ */
+
+export const DEFAULT_BASE_URL = 'https://eswathu.karnataka.gov.in/eswathu_report_api/api';
+
+function toQuery(params = {}) {
+  const qs = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null && value !== '') {
+      qs.set(key, String(value));
+    }
+  }
+  const str = qs.toString();
+  return str ? `?${str}` : '';
+}
+
+async function getJson(baseUrl, path, params = {}, fetchImpl = fetch) {
+  const url = `${baseUrl}${path}${toQuery(params)}`;
+  const maxAttempts = 3;
+  let lastErr = null;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const res = await fetchImpl(url, { headers: { Accept: 'application/json' } });
+      if (!res.ok) {
+        const retryable = [429, 502, 503, 504].includes(res.status);
+        if (retryable && attempt < maxAttempts) {
+          await new Promise((r) => setTimeout(r, 450 * attempt * attempt));
+          continue;
+        }
+        throw new Error(`eSwathu API ${res.status} for ${path}: ${res.statusText}`);
+      }
+      return await res.json();
+    } catch (err) {
+      lastErr = err;
+      const isHttpError = /^eSwathu API (?!429|502|503|504)/.test(String(err?.message || ''));
+      if (isHttpError || attempt === maxAttempts) break;
+      await new Promise((r) => setTimeout(r, 450 * attempt * attempt));
+    }
+  }
+  throw lastErr || new Error(`Failed to fetch ${path}`);
+}
+
+async function getBlob(baseUrl, path, params = {}, fetchImpl = fetch) {
+  const url = `${baseUrl}${path}${toQuery(params)}`;
+  const res = await fetchImpl(url);
+  if (!res.ok) {
+    throw new Error(`eSwathu export ${res.status} for ${path}: ${res.statusText}`);
+  }
+  return res.blob();
+}
+
+function createPendencyClient(baseUrl, prefix, fetchImpl) {
+  return {
+    summary: (f = {}) => getJson(baseUrl, `${prefix}/summary`, f, fetchImpl),
+    districts: (f = {}) => getJson(baseUrl, `${prefix}/districts`, f, fetchImpl),
+    blocks: (f = {}) => getJson(baseUrl, `${prefix}/blocks`, f, fetchImpl),
+    gps: (f = {}) => getJson(baseUrl, `${prefix}/gps`, f, fetchImpl),
+    applications: (f = {}) => getJson(baseUrl, `${prefix}/applications`, f, fetchImpl),
+    exportDistrictsBlob: (f = {}) => getBlob(baseUrl, `${prefix}/export/districts`, f, fetchImpl),
+    exportBlocksBlob: (f = {}) => getBlob(baseUrl, `${prefix}/export/blocks`, f, fetchImpl),
+    exportGpsBlob: (f = {}) => getBlob(baseUrl, `${prefix}/export/gps`, f, fetchImpl),
+    exportApplicationsBlob: (f = {}) => getBlob(baseUrl, `${prefix}/export/applications`, f, fetchImpl),
+    exportUrl: (kind, f = {}) => `${baseUrl}${prefix}/export/${kind}${toQuery(f)}`,
+  };
+}
+
+function createStatusClient(baseUrl, prefix, fetchImpl) {
+  return {
+    geo: (f = {}) => getJson(baseUrl, `${prefix}/geo`, f, fetchImpl),
+    properties: (f = {}) => getJson(baseUrl, `${prefix}/properties`, f, fetchImpl),
+    exportGeoBlob: (f = {}) => getBlob(baseUrl, `${prefix}/export/geo`, f, fetchImpl),
+    exportPropertiesBlob: (f = {}) => getBlob(baseUrl, `${prefix}/export/properties`, f, fetchImpl),
+    exportUrl: (kind, f = {}) => `${baseUrl}${prefix}/export/${kind}${toQuery(f)}`,
+  };
+}
+
+export function createESWathuReportClient({ baseUrl = DEFAULT_BASE_URL, fetchImpl = fetch } = {}) {
+  const base = baseUrl.replace(/\/$/, '');
+  const pendency = createPendencyClient(base, '/pendency', fetchImpl);
+
+  return {
+    baseUrl: base,
+
+    masterData: {
+      divisions: () => getJson(base, '/master-data/divisions', {}, fetchImpl),
+      districts: () => getJson(base, '/master-data/districts', {}, fetchImpl),
+      blocks: (districtCode) => getJson(base, '/master-data/blocks', { districtCode }, fetchImpl),
+      gramPanchayats: (districtCode, blockCode) =>
+        getJson(base, '/master-data/gram-panchayats', { districtCode, blockCode }, fetchImpl),
+      transactionTypes: () => getJson(base, '/master-data/transaction-types', {}, fetchImpl),
+    },
+
+    pendency,
+    report1: pendency,
+    report12: createPendencyClient(base, '/report12', fetchImpl),
+    report13: createPendencyClient(base, '/report13', fetchImpl),
+
+    report2: {
+      summary: (f = {}) => getJson(base, '/report2/summary', f, fetchImpl),
+      districts: (f = {}) => getJson(base, '/report2/districts', f, fetchImpl),
+      blocks: (f = {}) => getJson(base, '/report2/blocks', f, fetchImpl),
+      gps: (f = {}) => getJson(base, '/report2/gps', f, fetchImpl),
+      properties: (f = {}) => getJson(base, '/report2/properties', f, fetchImpl),
+      async districtReceivedVsDisposed() {
+        const rows = await getJson(base, '/report2/districts', {}, fetchImpl);
+        const map = new Map();
+        for (const row of rows) {
+          const code = row.geoCode ?? '(unresolved)';
+          const existing = map.get(code);
+          if (existing) {
+            existing.received += row.received;
+            existing.approved += row.approved;
+          } else {
+            map.set(code, {
+              districtCode: code,
+              districtName: row.geoName ?? '(Unresolved)',
+              received: row.received,
+              approved: row.approved,
+            });
+          }
+        }
+        return [...map.values()];
+      },
+      exportUrl: (kind, f = {}) => `${base}/report2/export/${kind}${toQuery(f)}`,
+    },
+
+    report4: {
+      districts: (districtCode) => getJson(base, '/report4/districts', { districtCode }, fetchImpl),
+      blocks: (districtCode) => getJson(base, '/report4/blocks', { districtCode }, fetchImpl),
+    },
+
+    report5: {
+      dashboard: (fromDate, toDate) => getJson(base, '/report5/dashboard', { fromDate, toDate }, fetchImpl),
+    },
+
+    report6: {
+      monthlyTrend: (f) => getJson(base, '/report6/monthly-trend', f, fetchImpl),
+    },
+
+    report7: {
+      dashboard: (fromDate, toDate) => getJson(base, '/report7/dashboard', { fromDate, toDate }, fetchImpl),
+    },
+
+    report8: {
+      districts: () => getJson(base, '/report8/districts', {}, fetchImpl),
+      exportDistrictsBlob: () => getBlob(base, '/report8/export/districts', {}, fetchImpl),
+      exportDistrictsUrl: () => `${base}/report8/export/districts`,
+    },
+
+    report10: {
+      divisions: () => getJson(base, '/report10/divisions', {}, fetchImpl),
+      gpBreakdown: (divisionCode) => getJson(base, `/report10/gp/${divisionCode}`, {}, fetchImpl),
+      exportGpUrl: (divisionCode) => `${base}/report10/export/gp/${divisionCode}`,
+    },
+
+    report11: {
+      geo: (f) => getJson(base, '/report11/geo', f, fetchImpl),
+      layouts: (f) => getJson(base, '/report11/layouts', f, fetchImpl),
+      exportGeoUrl: (f) => `${base}/report11/export/geo${toQuery(f)}`,
+      exportLayoutsUrl: (f) => `${base}/report11/export/layouts${toQuery(f)}`,
+    },
+
+    report17: createStatusClient(base, '/report17', fetchImpl),
+    report18: createStatusClient(base, '/report18', fetchImpl),
+    report19: createStatusClient(base, '/report19', fetchImpl),
+
+    report20: {
+      report: (districtCode) => getJson(base, '/report20', { districtCode }, fetchImpl),
+      geo: (f) => getJson(base, '/report20/geo', f, fetchImpl),
+      properties: (f) => getJson(base, '/report20/properties', f, fetchImpl),
+      exportUrl: (f = {}) => `${base}/report20/export${toQuery(f)}`,
+      exportGeoUrl: (f) => `${base}/report20/export/geo${toQuery(f)}`,
+      exportPropertiesUrl: (f) => `${base}/report20/export/properties${toQuery(f)}`,
+    },
+
+    report21: {
+      geo: (f = {}) => getJson(base, '/report21/geo', f, fetchImpl),
+      properties: (f) => getJson(base, '/report21/properties', f, fetchImpl),
+      exportGeoUrl: (f = {}) => `${base}/report21/export/geo${toQuery(f)}`,
+      exportPropertiesUrl: (f) => `${base}/report21/export/properties${toQuery(f)}`,
+    },
+
+    report22: {
+      geo: (f = {}) => getJson(base, '/report22/geo', f, fetchImpl),
+      properties: (f) => getJson(base, '/report22/properties', f, fetchImpl),
+      exportGeoUrl: (f = {}) => `${base}/report22/export/geo${toQuery(f)}`,
+      exportPropertiesUrl: (f) => `${base}/report22/export/properties${toQuery(f)}`,
+    },
+  };
+}
+
+export const eswathuApi = createESWathuReportClient();
