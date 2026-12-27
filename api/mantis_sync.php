@@ -103,9 +103,12 @@ function mantisResolveGeoForRow(array &$row, array $geo): void {
     $talukCodeToInfo = $geo['talukCodeToInfo'];
     $catToDiv        = $geo['catToDiv'];
 
-    // 1. Check if Reporter already ends with a valid 10-digit GP code
+    // 1. Check if Reporter or custom LoginID field already ends with a valid 10-digit GP code
     $rep = (string)($row['Reporter'] ?? '');
     $repDigits = preg_replace('/\D+/', '', $rep);
+    $loginIdField = (string)($row['Login ID'] ?? '');
+    $loginIdDigits = preg_replace('/\D+/', '', $loginIdField);
+
     $matchedGp = null;
     if (strlen($repDigits) >= 10) {
         $tail10 = substr($repDigits, -10);
@@ -113,8 +116,17 @@ function mantisResolveGeoForRow(array &$row, array $geo): void {
             $matchedGp = $tail10;
         }
     }
+    if ($matchedGp === null && strlen($loginIdDigits) >= 10) {
+        // Check both tail-10 (e.g. pdo_1529004009) and head-10 (in case a full property ID was entered in LoginID)
+        foreach ([substr($loginIdDigits, -10), substr($loginIdDigits, 0, 10)] as $cand) {
+            if (isset($gpByCode[$cand])) {
+                $matchedGp = $cand;
+                break;
+            }
+        }
+    }
 
-    // 2. If Reporter doesn't map to a GP (e.g. dpmu_*, eSwathuADM, eo_*), extract from Property ID
+    // 2. If neither Reporter nor LoginID maps to a GP, extract from Property ID / Summary / Description
     if ($matchedGp === null) {
         $candidates = [];
         $pidDigits = preg_replace('/\D+/', '', (string)($row['Property ID'] ?? ''));
@@ -127,11 +139,17 @@ function mantisResolveGeoForRow(array &$row, array $geo): void {
                 $candidates[] = '1' . substr($pidDigits, 0, 9);
             }
         }
-        // Fallback: scan Summary + Description for a Karnataka eSwathu 10-18 digit code starting with 15
+        // Fallback: scan Summary + Description for any Karnataka eSwathu 10-18 digit code starting with 15
         $text = (string)($row['Summary'] ?? '') . ' ' . (string)($row['Description'] ?? '');
         if (preg_match_all('/\b(15\d{8,16})\b/', $text, $matches)) {
             foreach ($matches[1] as $m) {
                 $candidates[] = substr($m, 0, 10);
+            }
+        }
+        // Also scan 9-digit numbers missing leading '1' starting with 5
+        if (preg_match_all('/\b(5\d{15,16})\b/', $text, $matches5)) {
+            foreach ($matches5[1] as $m) {
+                $candidates[] = '1' . substr($m, 0, 9);
             }
         }
         foreach ($candidates as $cand) {
@@ -142,27 +160,33 @@ function mantisResolveGeoForRow(array &$row, array $geo): void {
         }
     }
 
-    // Populate GP Code when resolved from Property ID / text (for non-GP reporters)
+    // Populate GP Code when resolved from LoginID / Property ID / text (for non-GP reporters)
     if ($matchedGp !== null && empty($row['GP Code']) && (strlen($repDigits) < 10 || !isset($gpByCode[substr($repDigits, -10)]))) {
         $row['GP Code'] = $matchedGp;
     }
 
-    // Fill missing / unmapped Category (District) from GP master, eo_* taluk code, or dpmu_* district code
+    // Fill missing / unmapped Category (District) from GP master, LoginID, eo_* taluk code, dpmu_* district code, or Property ID
     $catUpper = strtoupper(trim((string)($row['Category'] ?? '')));
     if ($catUpper === '' || !isset($catToDiv[$catUpper])) {
         $derivedDistrict = '';
+        $codePool = [$repDigits, $loginIdDigits, preg_replace('/\D+/', '', (string)($row['Property ID'] ?? ''))];
         if ($matchedGp !== null && !empty($gpByCode[$matchedGp]['district'])) {
             $derivedDistrict = (string)$gpByCode[$matchedGp]['district'];
-        } elseif (strlen($repDigits) >= 7 && isset($talukCodeToInfo[substr($repDigits, -7)])) {
-            $derivedDistrict = $talukCodeToInfo[substr($repDigits, -7)]['district'];
-        } elseif (strlen($repDigits) === 4 && isset($distCodeToName[$repDigits])) {
-            $derivedDistrict = $distCodeToName[$repDigits];
         } else {
-            $pidDigits = preg_replace('/\D+/', '', (string)($row['Property ID'] ?? ''));
-            if (strlen($pidDigits) >= 4 && isset($distCodeToName[substr($pidDigits, 0, 4)])) {
-                $derivedDistrict = $distCodeToName[substr($pidDigits, 0, 4)];
-            } elseif (strlen($pidDigits) >= 3 && $pidDigits[0] === '5' && isset($distCodeToName['1' . substr($pidDigits, 0, 3)])) {
-                $derivedDistrict = $distCodeToName['1' . substr($pidDigits, 0, 3)];
+            foreach ($codePool as $digits) {
+                if ($digits === '') continue;
+                if (strlen($digits) >= 7 && isset($talukCodeToInfo[substr($digits, 0, 7)])) {
+                    $derivedDistrict = $talukCodeToInfo[substr($digits, 0, 7)]['district'];
+                    break;
+                }
+                if (strlen($digits) >= 4 && isset($distCodeToName[substr($digits, 0, 4)])) {
+                    $derivedDistrict = $distCodeToName[substr($digits, 0, 4)];
+                    break;
+                }
+                if (strlen($digits) >= 3 && $digits[0] === '5' && isset($distCodeToName['1' . substr($digits, 0, 3)])) {
+                    $derivedDistrict = $distCodeToName['1' . substr($digits, 0, 3)];
+                    break;
+                }
             }
         }
 
@@ -263,11 +287,15 @@ function mantisExtractLabel($obj): string {
 function mantisMapIssue(array $issue): array {
     $customPropId = '';
     $customGpCode = '';
+    $customLoginId = '';
     if (!empty($issue['custom_fields']) && is_array($issue['custom_fields'])) {
         foreach ($issue['custom_fields'] as $cf) {
             $name = strtolower(trim((string)($cf['field']['name'] ?? '')));
             $val  = trim((string)($cf['value'] ?? ''));
             if ($val === '') continue;
+            if ($customLoginId === '' && ($name === 'loginid' || $name === 'login id' || strpos($name, 'login') !== false)) {
+                $customLoginId = $val;
+            }
             if ($customPropId === '' && (strpos($name, 'property') !== false || $name === 'pid')) {
                 $customPropId = $val;
             }
@@ -318,6 +346,7 @@ function mantisMapIssue(array $issue): array {
         'Updated'        => (string)($issue['updated_at'] ?? ''),
         'Property ID'    => $customPropId,
         'GP Code'        => $customGpCode,
+        'Login ID'       => $customLoginId,
     ];
     if ($attached !== '') $row['attachedFiles'] = $attached;
     if ($history !== '')  $row['issueHistory']  = $history;
