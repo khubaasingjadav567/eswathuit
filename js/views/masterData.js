@@ -84,6 +84,7 @@ export function renderMasterDataView(root) {
       <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
         <button class="btn-outline-sm" id="mantis-test-btn"><i class="bi bi-plug"></i> Test API Token</button>
         <button class="btn-outline-sm" id="mantis-sync-btn"><i class="bi bi-arrow-repeat"></i> Sync Live Issues Now</button>
+        <button class="btn-outline-sm" id="mantis-full-sync-btn"><i class="bi bi-database-down"></i> Full Re-sync</button>
       </div>
       <div id="mantis-sync-status-line" style="margin-top:10px;"></div>
     </div>
@@ -126,18 +127,26 @@ export function renderMasterDataView(root) {
   document.getElementById('force-sync-btn')?.addEventListener('click', () => forceSyncToServer());
   document.getElementById('save-eswathu-cookie-btn')?.addEventListener('click', () => handleSaveEswathuCookie());
   document.getElementById('mantis-test-btn')?.addEventListener('click', () => handleMantisAction('test'));
-  document.getElementById('mantis-sync-btn')?.addEventListener('click', () => handleMantisAction('sync'));
+  document.getElementById('mantis-sync-btn')?.addEventListener('click', () => handleMantisAction('sync', false));
+  document.getElementById('mantis-full-sync-btn')?.addEventListener('click', () => handleMantisAction('sync', true));
 
   checkServerSyncStatus();
 }
 
-async function handleMantisAction(action) {
+async function handleMantisAction(action, forceFull = false) {
   const statusEl = document.getElementById('mantis-sync-status-line');
-  const btn = document.getElementById(action === 'sync' ? 'mantis-sync-btn' : 'mantis-test-btn');
+  const btn = document.getElementById(action === 'sync' ? (forceFull ? 'mantis-full-sync-btn' : 'mantis-sync-btn') : 'mantis-test-btn');
   if (btn) btn.disabled = true;
-  if (statusEl) statusEl.innerHTML = `<span class="text-muted-sm">${action === 'sync' ? 'Syncing all live issues from MantisBT REST API…' : 'Testing API token connection…'}</span>`;
+  if (statusEl) {
+    statusEl.innerHTML = `<span class="text-muted-sm">${
+      action === 'sync'
+        ? (forceFull ? 'Running full MantisBT REST API sync (this takes ~20-30s)…' : 'Syncing latest changes from MantisBT REST API…')
+        : 'Testing API token connection…'
+    }</span>`;
+  }
   try {
-    const res = await fetch(`api/mantis_sync.php?action=${action}`, {
+    const qs = action === 'sync' && forceFull ? 'action=sync&full=1' : `action=${action}`;
+    const res = await fetch(`api/mantis_sync.php?${qs}`, {
       method: action === 'sync' ? 'POST' : 'GET',
       headers: { 'X-Import-Token': '96f742679dd756f1f6d107b069900bc8761cc7d83cf012b7' },
     });
@@ -150,9 +159,14 @@ async function handleMantisAction(action) {
       if (statusEl) statusEl.innerHTML = `<span class="badge-pill badge-green"><i class="bi bi-check-circle"></i> Connected (sample ticket #${escapeHtml(json.sampleId ?? '—')})</span>`;
       showToast('MantisBT API token verified!', 'success');
     } else {
-      if (statusEl) statusEl.innerHTML = `<span class="badge-pill badge-green"><i class="bi bi-check-circle"></i> Synced ${Number(json.totalIssues || 0).toLocaleString()} issues (${json.pagesFetched} page(s)). Reloading…</span>`;
-      showToast(`Synced ${Number(json.totalIssues || 0).toLocaleString()} live issues from MantisBT.`, 'success');
-      setTimeout(() => window.location.reload(), 1200);
+      const msg = json.changedCount === 0
+        ? `Already up to date (${Number(json.totalIssues || 0).toLocaleString()} issues, ${json.durationSec}s).`
+        : `Synced ${Number(json.changedCount || 0).toLocaleString()} ${json.mode === 'incremental' ? 'updated' : ''} issue(s) — total ${Number(json.totalIssues || 0).toLocaleString()} (${json.durationSec}s).`;
+      if (statusEl) statusEl.innerHTML = `<span class="badge-pill badge-green"><i class="bi bi-check-circle"></i> ${escapeHtml(msg)}</span>`;
+      showToast(msg, 'success');
+      if (json.changedCount > 0) {
+        setTimeout(() => window.location.reload(), 1200);
+      }
     }
   } catch (err) {
     if (statusEl) statusEl.innerHTML = `<span class="badge-pill badge-red"><i class="bi bi-x-circle"></i> ${escapeHtml(err.message)}</span>`;
@@ -207,8 +221,13 @@ async function checkServerSyncStatus() {
   const el2 = document.getElementById('sync-status-line'); // re-fetch: view may have re-rendered while awaiting
   if (!el2) return;
 
-  const localStamp = state.importMeta.importedAt instanceof Date ? state.importMeta.importedAt.toISOString() : state.importMeta.importedAt;
-  const inSync = serverMeta && serverMeta.importedAt === localStamp && serverMeta.recordCount === state.importMeta.recordCount;
+  const localTs = state.importMeta.importedAt ? new Date(state.importMeta.importedAt).getTime() : NaN;
+  const serverTs = serverMeta?.importedAt ? new Date(serverMeta.importedAt).getTime() : NaN;
+  const localCount = state.importMeta.recordCount ?? state.importMeta.rowCount;
+  const serverCount = serverMeta ? (serverMeta.recordCount ?? serverMeta.rowCount) : undefined;
+  const sameTime = Number.isFinite(localTs) && Number.isFinite(serverTs) && localTs === serverTs;
+  const sameCount = localCount === undefined || serverCount === undefined || Number(localCount) === Number(serverCount);
+  const inSync = Boolean(serverMeta && sameTime && sameCount);
 
   if (inSync) {
     el2.innerHTML = `<span class="badge-pill badge-green"><i class="bi bi-check-circle"></i> In sync — every login on every device currently sees this dataset.</span>`;

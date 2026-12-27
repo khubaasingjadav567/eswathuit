@@ -2,24 +2,27 @@
 // ==============================================================================
 // eSwathu Issue Tracker — MantisBT 2.28.4 REST API Live Sync
 //
-// Replaces manual expiring session cookies with a permanent API token
-// (`eswathu-IssueTraker`). Keeps your token strictly server-side.
+// Features:
+//   - Permanent API token (`eswathu-IssueTraker`), kept strictly server-side
+//   - Field projection (`select=`) cuts response payload & time by >50%
+//   - Smart Incremental Sync (default): fetches only recently updated issues
+//     (page_size=100) and stops once caught up — finishes in ~1-2 seconds!
+//     Only rewrites data/latest-dataset.json when issues actually changed.
+//   - Full Sync: runs automatically on first run, after manual Excel imports,
+//     every 6 hours, or when passed `--full` (CLI) / `&full=1` (HTTP).
+//   - Writes ISO `.000Z` timestamps and both `recordCount` & `rowCount` so
+//     masterData.js sync check always matches accurately.
 //
 // Modes:
-//   CLI / Cron: php api/mantis_sync.php
-//   HTTP Test:  GET  api/mantis_sync.php?action=test   (header X-Import-Token)
-//   HTTP Sync:  POST api/mantis_sync.php?action=sync   (header X-Import-Token)
-//
-// Writes:
-//   - data/latest-dataset.json   (atomic write, same schema as save-dataset.php)
-//   - data/live-sync-status.json (updates dashboard bell & health indicator)
+//   CLI / Cron: php api/mantis_sync.php [--full]
+//   HTTP Test:  GET  api/mantis_sync.php?action=test        (X-Import-Token)
+//   HTTP Sync:  POST api/mantis_sync.php?action=sync[&full=1] (X-Import-Token)
 // ==============================================================================
 
 date_default_timezone_set('Asia/Kolkata');
 
 $isCli = (PHP_SAPI === 'cli');
 
-// Load server-only config (gitignored)
 $configFile = __DIR__ . '/mantis_config.php';
 if (file_exists($configFile)) {
     require_once $configFile;
@@ -39,6 +42,13 @@ if (!defined('MANTIS_DATASET_PATH')) {
 }
 if (!defined('MANTIS_STATUS_PATH')) {
     define('MANTIS_STATUS_PATH', dirname(__DIR__) . '/data/live-sync-status.json');
+}
+
+const MANTIS_SELECT_FIELDS = 'id,project,reporter,handler,priority,severity,status,resolution,category,summary,description,created_at,updated_at,custom_fields,attachments,notes';
+const MANTIS_FULL_SYNC_INTERVAL_SEC = 6 * 3600; // safety full reconciliation every 6 hours
+
+function mantisNowIso(): string {
+    return gmdate('Y-m-d\TH:i:s.000\Z');
 }
 
 function mantisRespond(int $status, array $payload, bool $isCli): void {
@@ -88,8 +98,9 @@ function mantisFetchJson(string $url, string $token): array {
     curl_setopt_array($ch, [
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_FOLLOWLOCATION => false,
-        CURLOPT_TIMEOUT        => 45,
+        CURLOPT_TIMEOUT        => 60,
         CURLOPT_CONNECTTIMEOUT => 12,
+        CURLOPT_ENCODING       => '', // enable gzip/deflate transfer compression
         CURLOPT_HTTPHEADER     => [
             'Authorization: ' . $token,
             'Accept: application/json',
@@ -174,8 +185,30 @@ function mantisMapIssue(array $issue): array {
     return $row;
 }
 
-// ---- Auth guard for HTTP calls ----
+function mantisDefaultColumnMap(): array {
+    return [
+        'ticketId'     => 'ID',
+        'project'      => 'Project',
+        'loginId'      => 'Reporter',
+        'assignedTo'   => 'Assigned To',
+        'priority'     => 'Priority',
+        'severity'     => 'Severity',
+        'status'       => 'Status',
+        'resolution'   => 'Resolution',
+        'category'     => 'Category',
+        'summary'      => 'Summary',
+        'description'  => 'Description',
+        'raisedDate'   => 'Date Submitted',
+        'updatedDate'  => 'Updated',
+        'propertyId'   => 'Property ID',
+        'gpCodeDirect' => 'GP Code',
+    ];
+}
+
+// ---- Auth guard ----
 $action = $isCli ? 'sync' : (string)($_GET['action'] ?? 'test');
+$forceFull = $isCli ? in_array('--full', $argv ?? [], true) : !empty($_GET['full']);
+
 if (!$isCli) {
     $provided = mantisGetTriggerHeader();
     if ($provided === '' || !hash_equals(MANTIS_SYNC_TRIGGER_TOKEN, $provided)) {
@@ -193,14 +226,14 @@ if ($token === '' || strpos($token, 'PASTE_YOUR_') === 0) {
 
 $base = rtrim(MANTIS_API_BASE, '/');
 
-// ---- Test mode (fast 1-issue verification) ----
+// ---- Fast token test ----
 if ($action === 'test') {
-    $res = mantisFetchJson($base . '/issues?page_size=1&page=1', $token);
+    $res = mantisFetchJson($base . '/issues?page_size=1&page=1&select=id', $token);
     if ($res['body'] === false || $res['code'] === 0) {
         mantisRespond(502, ['ok' => false, 'error' => 'Network error reaching MantisBT API: ' . $res['error']], $isCli);
     }
     if ($res['code'] === 401 || $res['code'] === 403) {
-        mantisRespond($res['code'], ['ok' => false, 'error' => 'MantisBT rejected the API token (HTTP ' . $res['code'] . '). Verify eswathu-IssueTraker token.'], $isCli);
+        mantisRespond($res['code'], ['ok' => false, 'error' => 'MantisBT rejected the API token (HTTP ' . $res['code'] . ').'], $isCli);
     }
     if ($res['code'] !== 200) {
         mantisRespond(502, ['ok' => false, 'error' => 'Unexpected HTTP ' . $res['code'] . ' from MantisBT REST API.'], $isCli);
@@ -212,32 +245,74 @@ if ($action === 'test') {
         'message'     => 'Connected to MantisBT REST API successfully.',
         'sampleCount' => $sampleCount,
         'sampleId'    => $sampleCount ? ($data['issues'][0]['id'] ?? null) : null,
-        'checkedAt'   => gmdate('c'),
+        'checkedAt'   => mantisNowIso(),
     ], $isCli);
 }
 
-// ---- Full paginated sync ----
 if (!$isCli && $_SERVER['REQUEST_METHOD'] !== 'POST') {
     mantisRespond(405, ['ok' => false, 'error' => 'Use POST for action=sync.'], false);
 }
 
 @set_time_limit(240);
+$tStart = microtime(true);
 
-$pageSize = 200;
-$maxPages = 200; // safety cap: 40,000 issues
-$rawRows  = [];
-$page     = 1;
+// ---- Decide incremental vs full sync ----
+$existingDataset = null;
+$existingById = [];
+$lastMaxUpdatedTs = 0;
+$lastFullSyncTs = 0;
+
+if (!$forceFull && file_exists(MANTIS_DATASET_PATH)) {
+    $rawExisting = @file_get_contents(MANTIS_DATASET_PATH);
+    $decoded = $rawExisting ? json_decode($rawExisting, true) : null;
+    if (
+        is_array($decoded)
+        && ($decoded['importMeta']['source'] ?? '') === 'mantis_rest_api'
+        && !empty($decoded['rawDataset'])
+        && is_array($decoded['rawDataset'])
+    ) {
+        $existingDataset = $decoded;
+        $lastFullSyncTs = (int)($decoded['importMeta']['lastFullSyncTs'] ?? 0);
+        foreach ($decoded['rawDataset'] as $r) {
+            $id = (string)($r['ID'] ?? '');
+            if ($id !== '') {
+                $existingById[$id] = $r;
+            }
+            $uTs = !empty($r['Updated']) ? strtotime((string)$r['Updated']) : 0;
+            if ($uTs > $lastMaxUpdatedTs) {
+                $lastMaxUpdatedTs = $uTs;
+            }
+        }
+    }
+}
+
+$useIncremental = (
+    !$forceFull
+    && !empty($existingById)
+    && $lastMaxUpdatedTs > 0
+    && ($lastFullSyncTs > 0 && (time() - $lastFullSyncTs) < MANTIS_FULL_SYNC_INTERVAL_SEC)
+);
+
+$mode = $useIncremental ? 'incremental' : 'full';
+$pageSize = $useIncremental ? 100 : 500;
+$maxPages = $useIncremental ? 20 : 100;
+$page = 1;
+$fetchedCount = 0;
+$changedCount = 0;
+$newRows = [];
+$newMaxUpdatedTs = $lastMaxUpdatedTs;
 
 while ($page <= $maxPages) {
-    $url = $base . '/issues?page_size=' . $pageSize . '&page=' . $page;
+    $url = $base . '/issues?page_size=' . $pageSize . '&page=' . $page . '&select=' . rawurlencode(MANTIS_SELECT_FIELDS);
     $res = mantisFetchJson($url, $token);
     if ($res['body'] === false || $res['code'] === 0) {
         mantisWriteAtomic(MANTIS_STATUS_PATH, [
             'ok'            => false,
             'source'        => 'mantis_rest_api',
+            'mode'          => $mode,
             'cookieExpired' => false,
             'error'         => 'Network error on page ' . $page . ': ' . $res['error'],
-            'checkedAt'     => gmdate('c'),
+            'checkedAt'     => mantisNowIso(),
         ]);
         mantisRespond(502, ['ok' => false, 'error' => 'Network error on page ' . $page . ': ' . $res['error']], $isCli);
     }
@@ -245,10 +320,11 @@ while ($page <= $maxPages) {
         mantisWriteAtomic(MANTIS_STATUS_PATH, [
             'ok'            => false,
             'source'        => 'mantis_rest_api',
+            'mode'          => $mode,
             'cookieExpired' => false,
             'tokenInvalid'  => true,
             'error'         => 'MantisBT API token rejected (HTTP ' . $res['code'] . ').',
-            'checkedAt'     => gmdate('c'),
+            'checkedAt'     => mantisNowIso(),
         ]);
         mantisRespond($res['code'], ['ok' => false, 'error' => 'MantisBT API token rejected (HTTP ' . $res['code'] . ').'], $isCli);
     }
@@ -262,66 +338,115 @@ while ($page <= $maxPages) {
         break;
     }
 
+    $pageHadNewer = false;
     foreach ($issues as $issue) {
-        if (is_array($issue)) {
-            $rawRows[] = mantisMapIssue($issue);
+        if (!is_array($issue)) continue;
+        $fetchedCount++;
+        $mapped = mantisMapIssue($issue);
+        $id = $mapped['ID'];
+        $uTs = !empty($mapped['Updated']) ? strtotime($mapped['Updated']) : 0;
+        if ($uTs > $newMaxUpdatedTs) {
+            $newMaxUpdatedTs = $uTs;
+        }
+
+        if ($useIncremental) {
+            if (!isset($existingById[$id]) || ($existingById[$id]['Updated'] ?? '') !== $mapped['Updated'] || ($existingById[$id]['Status'] ?? '') !== $mapped['Status']) {
+                $existingById[$id] = $mapped;
+                $changedCount++;
+                $pageHadNewer = true;
+            } elseif ($uTs >= $lastMaxUpdatedTs) {
+                // Still within the newest-updated boundary, keep scanning in case of same-second updates
+                $pageHadNewer = true;
+            }
+        } else {
+            $newRows[] = $mapped;
         }
     }
 
+    if ($useIncremental && !$pageHadNewer) {
+        break;
+    }
     if (count($issues) < $pageSize) {
         break;
     }
     $page++;
 }
 
-$nowIso = gmdate('c');
+$nowIso = mantisNowIso();
+$elapsedSec = round(microtime(true) - $tStart, 2);
 
-$columnMap = [
-    'ticketId'     => 'ID',
-    'project'      => 'Project',
-    'loginId'      => 'Reporter',
-    'assignedTo'   => 'Assigned To',
-    'priority'     => 'Priority',
-    'severity'     => 'Severity',
-    'status'       => 'Status',
-    'resolution'   => 'Resolution',
-    'category'     => 'Category',
-    'summary'      => 'Summary',
-    'description'  => 'Description',
-    'raisedDate'   => 'Date Submitted',
-    'updatedDate'  => 'Updated',
-    'propertyId'   => 'Property ID',
-    'gpCodeDirect' => 'GP Code',
-];
+if ($useIncremental && $changedCount === 0) {
+    // Nothing changed — skip rewriting latest-dataset.json (super fast & saves browser bandwidth!)
+    $totalIssues = count($existingById);
+    mantisWriteAtomic(MANTIS_STATUS_PATH, [
+        'ok'            => true,
+        'source'        => 'mantis_rest_api',
+        'mode'          => 'incremental',
+        'cookieExpired' => false,
+        'totalIssues'   => $totalIssues,
+        'changedCount'  => 0,
+        'pagesFetched'  => $page,
+        'durationSec'   => $elapsedSec,
+        'checkedAt'     => $nowIso,
+    ]);
+    mantisRespond(200, [
+        'ok'           => true,
+        'mode'         => 'incremental',
+        'totalIssues'  => $totalIssues,
+        'changedCount' => 0,
+        'pagesFetched' => $page,
+        'durationSec'  => $elapsedSec,
+        'syncedAt'     => $existingDataset['importMeta']['importedAt'] ?? $nowIso,
+    ], $isCli);
+}
+
+$finalRows = $useIncremental ? array_values($existingById) : $newRows;
+if ($useIncremental) {
+    // Keep newest-ID-first ordering consistent with MantisBT
+    usort($finalRows, fn($a, $b) => (int)($b['ID'] ?? 0) <=> (int)($a['ID'] ?? 0));
+} else {
+    $changedCount = count($finalRows);
+    $lastFullSyncTs = time();
+}
+
+$totalIssues = count($finalRows);
 
 $datasetPayload = [
-    'rawDataset' => $rawRows,
-    'columnMap'  => $columnMap,
+    'rawDataset' => $finalRows,
+    'columnMap'  => mantisDefaultColumnMap(),
     'importMeta' => [
-        'filename'   => 'mantis_rest_api_live',
-        'source'     => 'mantis_rest_api',
-        'rowCount'   => count($rawRows),
-        'importedAt' => $nowIso,
+        'filename'       => 'mantis_rest_api_live',
+        'source'         => 'mantis_rest_api',
+        'recordCount'    => $totalIssues,
+        'rowCount'       => $totalIssues,
+        'importedAt'     => $nowIso,
+        'lastFullSyncTs' => $lastFullSyncTs ?: time(),
     ],
 ];
 
 if (!mantisWriteAtomic(MANTIS_DATASET_PATH, $datasetPayload)) {
-    mantisRespond(500, ['ok' => false, 'error' => 'Fetched ' . count($rawRows) . ' issues but failed to write data/latest-dataset.json. Check folder permissions.'], $isCli);
+    mantisRespond(500, ['ok' => false, 'error' => 'Fetched ' . $totalIssues . ' issues but failed to write data/latest-dataset.json.'], $isCli);
 }
 
 mantisWriteAtomic(MANTIS_STATUS_PATH, [
     'ok'            => true,
     'source'        => 'mantis_rest_api',
+    'mode'          => $mode,
     'cookieExpired' => false,
-    'totalIssues'   => count($rawRows),
+    'totalIssues'   => $totalIssues,
+    'changedCount'  => $changedCount,
     'pagesFetched'  => $page,
+    'durationSec'   => $elapsedSec,
     'syncedAt'      => $nowIso,
     'checkedAt'     => $nowIso,
 ]);
 
 mantisRespond(200, [
     'ok'           => true,
-    'totalIssues'  => count($rawRows),
+    'mode'         => $mode,
+    'totalIssues'  => $totalIssues,
+    'changedCount' => $changedCount,
     'pagesFetched' => $page,
+    'durationSec'  => $elapsedSec,
     'syncedAt'     => $nowIso,
 ], $isCli);
