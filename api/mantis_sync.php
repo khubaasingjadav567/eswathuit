@@ -46,6 +46,145 @@ if (!defined('MANTIS_STATUS_PATH')) {
 
 const MANTIS_SELECT_FIELDS = 'id,project,reporter,handler,priority,severity,status,resolution,category,summary,description,created_at,updated_at,custom_fields,attachments,notes';
 const MANTIS_FULL_SYNC_INTERVAL_SEC = 6 * 3600; // safety full reconciliation every 6 hours
+const MANTIS_GP_MASTER_PATH = __DIR__ . '/../data/gp_master.json';
+const MANTIS_DIV_MAP_PATH   = __DIR__ . '/../data/division_mapping.json';
+
+/** Load gp_master.json and division_mapping.json once per sync so tickets raised
+ *  by dpmu_*, eSwathuADM, eo_*, or PMU_TEAM_* resolve Division/District/Taluk/GP
+ *  from Property ID (first 10 digits) or Summary/Description codes. */
+function mantisLoadGeoLookups(): array {
+    $gpByCode = [];
+    $distCodeToName = [];
+    $talukCodeToInfo = [];
+    if (file_exists(MANTIS_GP_MASTER_PATH)) {
+        $gpArr = json_decode((string)@file_get_contents(MANTIS_GP_MASTER_PATH), true);
+        if (is_array($gpArr)) {
+            foreach ($gpArr as $g) {
+                $code = (string)($g['gp_code'] ?? '');
+                if ($code === '') continue;
+                $gpByCode[$code] = $g;
+                $dCode = substr($code, 0, 4);
+                $tCode = substr($code, 0, 7);
+                if ($dCode !== '' && !isset($distCodeToName[$dCode]) && !empty($g['district'])) {
+                    $distCodeToName[$dCode] = (string)$g['district'];
+                }
+                if ($tCode !== '' && !isset($talukCodeToInfo[$tCode]) && !empty($g['taluk'])) {
+                    $talukCodeToInfo[$tCode] = [
+                        'taluk'    => (string)$g['taluk'],
+                        'district' => (string)($g['district'] ?? ''),
+                    ];
+                }
+            }
+        }
+    }
+
+    $catToDiv = [];
+    if (file_exists(MANTIS_DIV_MAP_PATH)) {
+        $raw = json_decode((string)@file_get_contents(MANTIS_DIV_MAP_PATH), true);
+        $list = (is_array($raw) && isset($raw['mappings'])) ? $raw['mappings'] : (is_array($raw) ? $raw : []);
+        foreach ($list as $m) {
+            $c = strtoupper(trim((string)($m['category'] ?? '')));
+            $d = strtoupper(trim((string)($m['division'] ?? '')));
+            if ($c !== '' && $d !== '') $catToDiv[$c] = $d;
+        }
+    }
+
+    return [
+        'gpByCode'        => $gpByCode,
+        'distCodeToName'  => $distCodeToName,
+        'talukCodeToInfo' => $talukCodeToInfo,
+        'catToDiv'        => $catToDiv,
+    ];
+}
+
+function mantisResolveGeoForRow(array &$row, array $geo): void {
+    $gpByCode        = $geo['gpByCode'];
+    $distCodeToName  = $geo['distCodeToName'];
+    $talukCodeToInfo = $geo['talukCodeToInfo'];
+    $catToDiv        = $geo['catToDiv'];
+
+    // 1. Check if Reporter already ends with a valid 10-digit GP code
+    $rep = (string)($row['Reporter'] ?? '');
+    $repDigits = preg_replace('/\D+/', '', $rep);
+    $matchedGp = null;
+    if (strlen($repDigits) >= 10) {
+        $tail10 = substr($repDigits, -10);
+        if (isset($gpByCode[$tail10])) {
+            $matchedGp = $tail10;
+        }
+    }
+
+    // 2. If Reporter doesn't map to a GP (e.g. dpmu_*, eSwathuADM, eo_*), extract from Property ID
+    if ($matchedGp === null) {
+        $candidates = [];
+        $pidDigits = preg_replace('/\D+/', '', (string)($row['Property ID'] ?? ''));
+        if ($pidDigits !== '') {
+            if (strlen($pidDigits) >= 10) {
+                $candidates[] = substr($pidDigits, 0, 10);
+            }
+            // Handle 17-digit Property ID missing leading '1' (e.g. 52600202200120391 -> 1526002022)
+            if (strlen($pidDigits) >= 9 && $pidDigits[0] === '5') {
+                $candidates[] = '1' . substr($pidDigits, 0, 9);
+            }
+        }
+        // Fallback: scan Summary + Description for a Karnataka eSwathu 10-18 digit code starting with 15
+        $text = (string)($row['Summary'] ?? '') . ' ' . (string)($row['Description'] ?? '');
+        if (preg_match_all('/\b(15\d{8,16})\b/', $text, $matches)) {
+            foreach ($matches[1] as $m) {
+                $candidates[] = substr($m, 0, 10);
+            }
+        }
+        foreach ($candidates as $cand) {
+            if (isset($gpByCode[$cand])) {
+                $matchedGp = $cand;
+                break;
+            }
+        }
+    }
+
+    // Populate GP Code when resolved from Property ID / text (for non-GP reporters)
+    if ($matchedGp !== null && empty($row['GP Code']) && (strlen($repDigits) < 10 || !isset($gpByCode[substr($repDigits, -10)]))) {
+        $row['GP Code'] = $matchedGp;
+    }
+
+    // Fill missing / unmapped Category (District) from GP master, eo_* taluk code, or dpmu_* district code
+    $catUpper = strtoupper(trim((string)($row['Category'] ?? '')));
+    if ($catUpper === '' || !isset($catToDiv[$catUpper])) {
+        $derivedDistrict = '';
+        if ($matchedGp !== null && !empty($gpByCode[$matchedGp]['district'])) {
+            $derivedDistrict = (string)$gpByCode[$matchedGp]['district'];
+        } elseif (strlen($repDigits) >= 7 && isset($talukCodeToInfo[substr($repDigits, -7)])) {
+            $derivedDistrict = $talukCodeToInfo[substr($repDigits, -7)]['district'];
+        } elseif (strlen($repDigits) === 4 && isset($distCodeToName[$repDigits])) {
+            $derivedDistrict = $distCodeToName[$repDigits];
+        } else {
+            $pidDigits = preg_replace('/\D+/', '', (string)($row['Property ID'] ?? ''));
+            if (strlen($pidDigits) >= 4 && isset($distCodeToName[substr($pidDigits, 0, 4)])) {
+                $derivedDistrict = $distCodeToName[substr($pidDigits, 0, 4)];
+            } elseif (strlen($pidDigits) >= 3 && $pidDigits[0] === '5' && isset($distCodeToName['1' . substr($pidDigits, 0, 3)])) {
+                $derivedDistrict = $distCodeToName['1' . substr($pidDigits, 0, 3)];
+            }
+        }
+
+        if ($derivedDistrict !== '') {
+            // Normalize spelling if gp_master uses a slightly different casing/alias
+            $dUp = strtoupper(trim($derivedDistrict));
+            if (!isset($catToDiv[$dUp])) {
+                $aliases = [
+                    'DHARWAD' => 'DHARWAR', 'BELLARY' => 'BALLARI', 'GULBARGA' => 'KALABURAGI',
+                    'BELGAUM' => 'BELAGAVI', 'MYSORE' => 'MYSURU', 'BIJAPUR' => 'VIJAYAPURA',
+                    'SHIMOGA' => 'SHIVAMOGGA', 'TUMKUR' => 'TUMAKURU', 'CHIKMAGALUR' => 'CHIKKAMAGALURU',
+                    'RAMANAGARA' => 'BENGALURU SOUTH', 'VIJAYANAGARA' => 'VIJAYANAGAR',
+                    'CHAMARAJANAGAR' => 'CHAMARAJANAGARA', 'BAGALKOT' => 'BAGALKOTE', 'YADAGIRI' => 'YADGIR',
+                ];
+                if (isset($aliases[$dUp])) $dUp = $aliases[$dUp];
+            }
+            if (isset($catToDiv[$dUp])) {
+                $row['Category'] = $dUp;
+            }
+        }
+    }
+}
 
 function mantisNowIso(): string {
     return gmdate('Y-m-d\TH:i:s.000\Z');
@@ -293,6 +432,7 @@ $useIncremental = (
     && ($lastFullSyncTs > 0 && (time() - $lastFullSyncTs) < MANTIS_FULL_SYNC_INTERVAL_SEC)
 );
 
+$geoLookups = mantisLoadGeoLookups();
 $mode = $useIncremental ? 'incremental' : 'full';
 $pageSize = $useIncremental ? 100 : 500;
 $maxPages = $useIncremental ? 20 : 100;
@@ -343,6 +483,7 @@ while ($page <= $maxPages) {
         if (!is_array($issue)) continue;
         $fetchedCount++;
         $mapped = mantisMapIssue($issue);
+        mantisResolveGeoForRow($mapped, $geoLookups);
         $id = $mapped['ID'];
         $uTs = !empty($mapped['Updated']) ? strtotime($mapped['Updated']) : 0;
         if ($uTs > $newMaxUpdatedTs) {
