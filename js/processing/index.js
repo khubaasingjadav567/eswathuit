@@ -7,7 +7,7 @@
 
 import { cleanRow } from './cleaner.js?v=20260917a';
 import { classifyIssueType } from './classifier.js?v=20260917a';
-import { classifyStatusGroup } from './statusEngine.js?v=20260917a';
+import { classifyStatusGroup } from './statusEngine.js?v=20261227e';
 import { mapDivisionFromCategory } from './divisionMapper.js?v=20260917a';
 import { mapGpFromLoginId, mapGpFromDirectCode } from './gpMapper.js?v=20260917a';
 import { computeAging } from './agingEngine.js?v=20260917a';
@@ -39,7 +39,7 @@ export function processDataset(rawRows, columnMap, masterData, referenceDate = n
     const issueType = classifyIssueType(cleaned.summary.toLowerCase());
 
     // --- Status ---
-    const statusGroup = classifyStatusGroup(cleaned.status);
+    const statusGroup = classifyStatusGroup(cleaned.status, cleaned.resolution);
 
     // --- Geography: Division/District (Category-based, unless the source
     // sends a direct override below) ---

@@ -15,7 +15,7 @@ import { renderChart, barConfig, horizontalBarConfig, pieConfig, doughnutConfig,
 import { navigate, escapeHtml, eswathuTicketUrl, formatDate } from '../utils.js?v=20260917a';
 import { openImportCenter } from './import.js?v=20260917a';
 import { loadDatasetFromBrowser, loadDatasetFromServer } from '../persistence.js?v=20261227c';
-import { processDataset } from '../processing/index.js?v=20260917a';
+import { processDataset } from '../processing/index.js?v=20261227e';
 import { showToast } from '../components/toast.js?v=20260917a';
 import { isSuperAdmin } from '../auth.js?v=20260917a';
 
